@@ -43,13 +43,14 @@ export interface SeriesFacts {
 
 export type SeriesReleaseInsert = Pick<NewSeriesRelease, 'seriesId' | 'volume' | 'releaseDate' | 'storeUrl' | 'note' | 'cover' | 'createdBy'>;
 export type SeriesReleasePatch = Partial<Pick<NewSeriesRelease, 'volume' | 'releaseDate' | 'storeUrl' | 'note' | 'cover' | 'status'>>;
-export type SeriesReleaseTrackingPatch = Partial<Pick<SeriesReleaseTrackingRow, 'finished' | 'checkedAt'>>;
+export type SeriesReleaseTrackingPatch = Partial<Pick<SeriesReleaseTrackingRow, 'finished' | 'checkedAt' | 'storeUrl'>>;
 
 export interface TrackedSeriesRow {
   seriesId: number;
   name: string;
   finished: boolean;
   checkedAt: string | null;
+  storeUrl: string | null;
   createdAt: Date;
 }
 
@@ -83,6 +84,7 @@ export class SeriesReleaseRepository {
         name: bookSeries.name,
         finished: seriesReleaseTracking.finished,
         checkedAt: seriesReleaseTracking.checkedAt,
+        storeUrl: seriesReleaseTracking.storeUrl,
         createdAt: seriesReleaseTracking.createdAt,
       })
       .from(seriesReleaseTracking)

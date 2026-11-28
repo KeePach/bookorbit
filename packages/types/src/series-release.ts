@@ -36,6 +36,8 @@ export interface SeriesReleaseTracking {
   finished: boolean;
   /** The last day someone looked for a date, `YYYY-MM-DD`. */
   checkedAt: string | null;
+  /** Where to look for the next volume (the series' store page), kept whether or not a volume is listed. */
+  storeUrl: string | null;
 }
 
 export interface SeriesReleasesResponse {
@@ -68,6 +70,8 @@ export interface SeriesReleaseTrackingUpdate {
   finished?: boolean;
   /** Mark the series as checked today. */
   checkedToday?: boolean;
+  /** An http or https link; null or an empty string removes it. */
+  storeUrl?: string | null;
 }
 
 /** One upcoming volume in the overview. Covers stay out so the whole answer loads in one small request. */
@@ -85,6 +89,8 @@ export interface SeriesReleaseOverviewSeries {
   finished: boolean;
   /** Never null here: the day tracking started counts as the first check. */
   checkedAt: string | null;
+  /** The series' own store link, for when no volume is listed or a volume has no link of its own. */
+  storeUrl?: string | null;
   /** Nearest date first, volumes without a date last. */
   releases: SeriesReleaseOverviewRelease[];
   /** The latest volume the caller owns, whose cover stands in when a release has none. */

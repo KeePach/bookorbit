@@ -15,6 +15,7 @@ import { isCheckDue, parseLocalDay } from '../lib/release-state'
 import SeriesReleaseCard from './SeriesReleaseCard.vue'
 import SeriesReleaseDialog from './SeriesReleaseDialog.vue'
 import SeriesMangabakaSync from './SeriesMangabakaSync.vue'
+import SeriesStoreLink from './SeriesStoreLink.vue'
 
 const props = defineProps<{ seriesId: number }>()
 
@@ -142,6 +143,10 @@ async function changeTracking(patch: Parameters<typeof updateTracking>[0]) {
   }
 }
 
+function saveStoreUrl(storeUrl: string | null) {
+  void changeTracking({ storeUrl })
+}
+
 async function handleStop() {
   await changeTracking({ tracking: false })
   confirmStop.value = false
@@ -227,6 +232,8 @@ async function handleBackupChosen(event: Event) {
         />
       </div>
     </div>
+
+    <SeriesStoreLink v-if="tracking.tracking" :store-url="tracking.storeUrl" :editable="canEdit" :busy="saving" @save="saveStoreUrl" />
 
     <SeriesMangabakaSync :series-id="seriesId" />
 

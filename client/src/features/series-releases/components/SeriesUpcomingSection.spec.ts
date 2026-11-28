@@ -30,7 +30,7 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
 
 function response(overrides: Partial<SeriesReleasesResponse> = {}): SeriesReleasesResponse {
   return {
-    tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10' },
+    tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: null },
     releases: [release()],
     canEdit: true,
     license: null,
@@ -94,14 +94,16 @@ describe('SeriesUpcomingSection', () => {
 
   it('shows nothing to a reader when the series is not followed', async () => {
     const wrapper = await mountSection(
-      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null }, releases: [], canEdit: false }),
+      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null }, releases: [], canEdit: false }),
     )
 
     expect(wrapper.find('[data-testid="series-upcoming"]').exists()).toBe(false)
   })
 
   it('lets an editor start following an untracked series', async () => {
-    const wrapper = await mountSection(response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null }, releases: [] }))
+    const wrapper = await mountSection(
+      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null }, releases: [] }),
+    )
 
     expect(wrapper.text()).toContain('Track upcoming volumes')
     expect(wrapper.text()).not.toContain('Checked today')
@@ -118,14 +120,19 @@ describe('SeriesUpcomingSection', () => {
 
   it('reminds when a volume has no date and nobody has looked for a while', async () => {
     const wrapper = await mountSection(
-      response({ tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-01-02' }, releases: [release({ releaseDate: null })] }),
+      response({
+        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-01-02', storeUrl: null },
+        releases: [release({ releaseDate: null })],
+      }),
     )
 
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
   })
 
   it('says so when the series is finished and nothing is listed', async () => {
-    const wrapper = await mountSection(response({ tracking: { seriesId: 3, tracking: true, finished: true, checkedAt: null }, releases: [] }))
+    const wrapper = await mountSection(
+      response({ tracking: { seriesId: 3, tracking: true, finished: true, checkedAt: null, storeUrl: null }, releases: [] }),
+    )
 
     expect(wrapper.text()).toContain('No more volumes are expected')
   })
@@ -133,7 +140,9 @@ describe('SeriesUpcomingSection', () => {
   it('marks the series as checked today', async () => {
     const wrapper = await mountSection(response())
     apiMock.mockImplementation((_input, init) =>
-      Promise.resolve(init?.method === 'PATCH' ? json({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-14' }) : json(response())),
+      Promise.resolve(
+        init?.method === 'PATCH' ? json({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-14', storeUrl: null }) : json(response()),
+      ),
     )
 
     await wrapper
@@ -145,5 +154,59 @@ describe('SeriesUpcomingSection', () => {
     const patch = apiMock.mock.calls.find(([, init]) => init?.method === 'PATCH') as [string, RequestInit]
     expect(patch[0]).toBe('/api/v1/series/3/release-tracking')
     expect(JSON.parse(String(patch[1].body))).toEqual({ checkedToday: true })
+  })
+
+  it('shows the series store link even when no volume is listed', async () => {
+    const wrapper = await mountSection(
+      response({
+        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: 'https://www.yenpress.com/series/oshi-no-ko' },
+        releases: [],
+        canEdit: false,
+      }),
+    )
+
+    const link = wrapper.find('[data-testid="series-store-link"] a')
+    expect(link.attributes('href')).toBe('https://www.yenpress.com/series/oshi-no-ko')
+    expect(link.text()).toBe('yenpress.com')
+    expect(wrapper.find('[data-testid="series-store-link"] button').exists()).toBe(false)
+  })
+
+  it('saves a series store link without adding a volume', async () => {
+    const wrapper = await mountSection(response({ releases: [] }))
+    apiMock.mockImplementation((_input, init) =>
+      Promise.resolve(
+        init?.method === 'PATCH'
+          ? json({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: 'https://store.example/series' })
+          : json(response()),
+      ),
+    )
+
+    await wrapper.find('[data-testid="series-store-link"] button').trigger('click')
+    await wrapper.find('#series-store-url').setValue('  https://store.example/series ')
+    await wrapper.find('[data-testid="series-store-link"] form').trigger('submit')
+    await flushPromises()
+
+    const patch = apiMock.mock.calls.find(([, init]) => init?.method === 'PATCH') as [string, RequestInit]
+    expect(patch[0]).toBe('/api/v1/series/3/release-tracking')
+    expect(JSON.parse(String(patch[1].body))).toEqual({ storeUrl: 'https://store.example/series' })
+  })
+
+  it('removes the series store link when the field is emptied', async () => {
+    const wrapper = await mountSection(
+      response({ tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: 'https://store.example/series' } }),
+    )
+    apiMock.mockImplementation((_input, init) =>
+      Promise.resolve(
+        init?.method === 'PATCH' ? json({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: null }) : json(response()),
+      ),
+    )
+
+    await wrapper.find('[data-testid="series-store-link"] button').trigger('click')
+    await wrapper.find('#series-store-url').setValue('')
+    await wrapper.find('[data-testid="series-store-link"] form').trigger('submit')
+    await flushPromises()
+
+    const patch = apiMock.mock.calls.find(([, init]) => init?.method === 'PATCH') as [string, RequestInit]
+    expect(JSON.parse(String(patch[1].body))).toEqual({ storeUrl: null })
   })
 })

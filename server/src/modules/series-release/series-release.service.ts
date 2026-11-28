@@ -24,7 +24,7 @@ import type { UpdateSeriesReleaseDto } from './dto/update-series-release.dto';
 import type { UpdateSeriesReleaseTrackingDto } from './dto/update-series-release-tracking.dto';
 import { SeriesLicenseRepository } from './series-license.repository';
 import { toSeriesLicense } from './series-license.service';
-import { SeriesReleaseRepository, type SeriesReleasePatch } from './series-release.repository';
+import { SeriesReleaseRepository, type SeriesReleasePatch, type SeriesReleaseTrackingPatch } from './series-release.repository';
 import { bumpVolume, isIsoDate, normalizeCover, normalizeHttpUrl, todayIso } from './series-release.validation';
 
 type ReleaseFields = Pick<SeriesReleasePatch, 'releaseDate' | 'storeUrl' | 'note' | 'cover'>;
@@ -45,10 +45,10 @@ export function toSeriesRelease(row: SeriesReleaseRow): SeriesRelease {
 }
 
 export function toSeriesReleaseTracking(seriesId: number, row: SeriesReleaseTrackingRow | null): SeriesReleaseTracking {
-  if (!row) return { seriesId, tracking: false, finished: false, checkedAt: null };
+  if (!row) return { seriesId, tracking: false, finished: false, checkedAt: null, storeUrl: null };
   // Starting to follow counts as a check: whoever set it up has just looked at the announcements,
   // so the "time to check for a date" reminder waits its full interval instead of firing at once.
-  return { seriesId, tracking: true, finished: row.finished, checkedAt: row.checkedAt ?? todayIso(row.createdAt) };
+  return { seriesId, tracking: true, finished: row.finished, checkedAt: row.checkedAt ?? todayIso(row.createdAt), storeUrl: row.storeUrl };
 }
 
 function text(value: unknown): string {
@@ -106,6 +106,7 @@ export class SeriesReleaseService {
         finished: row.finished,
         // The day tracking started counts as a check, as in toSeriesReleaseTracking.
         checkedAt: row.checkedAt ?? todayIso(row.createdAt),
+        storeUrl: row.storeUrl,
         releases: releasesBySeries.get(row.seriesId) ?? [],
         coverBookId: fact?.coverBookId ?? null,
         libraryIds: fact?.libraryIds ?? [],
@@ -224,9 +225,10 @@ export class SeriesReleaseService {
       return toSeriesReleaseTracking(seriesId, null);
     }
 
-    const patch: { finished?: boolean; checkedAt?: string } = {};
+    const patch: SeriesReleaseTrackingPatch = {};
     if (dto.finished !== undefined) patch.finished = dto.finished;
     if (dto.checkedToday === true) patch.checkedAt = todayIso();
+    if (dto.storeUrl !== undefined) patch.storeUrl = this.readUrl(dto.storeUrl);
     if (dto.tracking !== true && Object.keys(patch).length === 0) {
       return toSeriesReleaseTracking(seriesId, await this.releaseRepo.findTracking(seriesId));
     }
@@ -265,10 +267,16 @@ export class SeriesReleaseService {
 
     const volume = text(raw.volume);
     const finished = raw.finished === true;
-    if (!volume && !finished) return 'no_volume';
+    // Without a volume there is nothing to hang a store link on but the series itself.
+    const seriesStore = volume ? null : normalizeHttpUrl(raw.store);
+    if (!volume && !finished && !seriesStore) return 'no_volume';
 
     const checked = text(raw.checked);
-    await this.releaseRepo.upsertTracking(seriesId, { finished, ...(isIsoDate(checked) ? { checkedAt: checked } : {}) });
+    await this.releaseRepo.upsertTracking(seriesId, {
+      finished,
+      ...(isIsoDate(checked) ? { checkedAt: checked } : {}),
+      ...(seriesStore ? { storeUrl: seriesStore } : {}),
+    });
     if (finished || !volume) return 'imported';
 
     if (volume.length > SERIES_RELEASE_VOLUME_MAX_LENGTH) return 'volume_too_long';
@@ -290,6 +298,14 @@ export class SeriesReleaseService {
     return row ? 'imported' : 'already_listed';
   }
 
+  /** Null for an empty value; a value that is not an http or https link is refused rather than dropped. */
+  private readUrl(input: string | null): string | null {
+    const value = text(input);
+    const url = normalizeHttpUrl(value);
+    if (value && !url) throw new BadRequestException('storeUrl must be an http or https link');
+    return url;
+  }
+
   private readVolume(value: string): string {
     const volume = value.trim();
     if (!volume) throw new BadRequestException('volume must not be empty');
@@ -305,12 +321,7 @@ export class SeriesReleaseService {
       if (value && !isIsoDate(value)) throw new BadRequestException('releaseDate must be a calendar day written YYYY-MM-DD');
       fields.releaseDate = value || null;
     }
-    if (input.storeUrl !== undefined) {
-      const value = text(input.storeUrl);
-      const url = normalizeHttpUrl(value);
-      if (value && !url) throw new BadRequestException('storeUrl must be an http or https link');
-      fields.storeUrl = url;
-    }
+    if (input.storeUrl !== undefined) fields.storeUrl = this.readUrl(input.storeUrl);
     if (input.note !== undefined) fields.note = text(input.note) || null;
     if (input.cover !== undefined) {
       const value = text(input.cover);

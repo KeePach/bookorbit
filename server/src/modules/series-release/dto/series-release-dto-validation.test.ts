@@ -39,6 +39,13 @@ describe('series release DTOs', () => {
     await expect(run(UpdateSeriesReleaseTrackingDto, { tracking: 'yes' })).rejects.toBeDefined();
   });
 
+  it('takes a series store link as a bounded string or null', async () => {
+    await expect(run(UpdateSeriesReleaseTrackingDto, { storeUrl: 'https://store.example/series' })).resolves.toBeDefined();
+    await expect(run(UpdateSeriesReleaseTrackingDto, { storeUrl: null })).resolves.toBeDefined();
+    await expect(run(UpdateSeriesReleaseTrackingDto, { storeUrl: 42 })).rejects.toBeDefined();
+    await expect(run(UpdateSeriesReleaseTrackingDto, { storeUrl: `https://x.example/${'a'.repeat(2000)}` })).rejects.toBeDefined();
+  });
+
   it('reads backup entries whatever keys they carry', async () => {
     const entries = [
       { sid: 12, title: 'Series', volume: '6', date: '2026-12-19', extra: { nested: true } },

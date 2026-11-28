@@ -63,6 +63,31 @@ describe('buildUpcomingItems', () => {
     ])
     expect(items[0]).toMatchObject({ seriesName: 'Aki Sora', licensed: true, coverBookId: 30, libraryIds: [1] })
   })
+
+  it('links the volume store page, else the series one, also when nothing is listed', () => {
+    const items = buildUpcomingItems(
+      [
+        series({
+          seriesId: 3,
+          storeUrl: 'https://store.example/series-3',
+          releases: [
+            { id: 1, volume: '6', releaseDate: null, storeUrl: 'https://store.example/vol-6', note: null },
+            { id: 2, volume: '7', releaseDate: null, storeUrl: null, note: null },
+          ],
+        }),
+        series({ seriesId: 4, storeUrl: 'https://store.example/series-4' }),
+        series({ seriesId: 5 }),
+      ],
+      NOW,
+    )
+
+    expect(items.map((item) => [item.key, item.storeUrl])).toEqual([
+      ['release-1', 'https://store.example/vol-6'],
+      ['release-2', 'https://store.example/series-3'],
+      ['series-4', 'https://store.example/series-4'],
+      ['series-5', null],
+    ])
+  })
 })
 
 describe('narrowing and counting', () => {

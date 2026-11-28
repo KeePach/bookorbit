@@ -10,6 +10,8 @@ export interface UpcomingItem {
   release: SeriesReleaseOverviewRelease | null
   day: Date | null
   kind: TrackedReleaseKind
+  /** The volume's own store link, else the series' one. */
+  storeUrl: string | null
   libraryIds: number[]
   licensed: boolean | null
   coverBookId: number | null
@@ -46,13 +48,27 @@ export function buildUpcomingItems(series: readonly SeriesReleaseOverviewSeries[
       coverBookId: entry.coverBookId ?? null,
     }
     if (entry.releases.length === 0) {
-      items.push({ ...shared, key: `series-${entry.seriesId}`, release: null, day: null, kind: checkDue ? 'check' : 'caughtUp' })
+      items.push({
+        ...shared,
+        key: `series-${entry.seriesId}`,
+        release: null,
+        day: null,
+        kind: checkDue ? 'check' : 'caughtUp',
+        storeUrl: entry.storeUrl ?? null,
+      })
       continue
     }
     for (const release of entry.releases) {
       const state = releaseState(release, now)
       const kind: TrackedReleaseKind = state === 'undated' && checkDue ? 'check' : state
-      items.push({ ...shared, key: `release-${release.id}`, release, day: release.releaseDate ? parseLocalDay(release.releaseDate) : null, kind })
+      items.push({
+        ...shared,
+        key: `release-${release.id}`,
+        release,
+        day: release.releaseDate ? parseLocalDay(release.releaseDate) : null,
+        kind,
+        storeUrl: release.storeUrl ?? entry.storeUrl ?? null,
+      })
     }
   }
   return items

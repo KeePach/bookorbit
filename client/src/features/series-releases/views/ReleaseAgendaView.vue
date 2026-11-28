@@ -331,8 +331,8 @@ function selectFilter(filter: UpcomingFilter) {
                 </p>
               </div>
               <a
-                v-if="item.release?.storeUrl"
-                :href="item.release.storeUrl"
+                v-if="item.storeUrl"
+                :href="item.storeUrl"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="shrink-0 text-muted-foreground hover:text-foreground"

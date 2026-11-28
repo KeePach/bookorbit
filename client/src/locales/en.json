@@ -15684,6 +15684,14 @@
       "edit": "Edit {volume}",
       "store": "Store page"
     },
+    "seriesStore": {
+      "label": "Store page",
+      "none": "No store link yet. Add the series' store page to know where to check for the next volume.",
+      "add": "Add store link",
+      "edit": "Edit",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
     "dialog": {
       "addTitle": "Add upcoming volume",
       "editTitle": "Edit upcoming volume",

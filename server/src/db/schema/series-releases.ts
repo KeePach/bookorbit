@@ -15,6 +15,8 @@ export const seriesReleaseTracking = pgTable('series_release_tracking', {
   checkedAt: date('checked_at', { mode: 'string' }),
   // The last day the "time to check for a date" reminder went out, so it nags monthly, not daily.
   checkNotifiedAt: date('check_notified_at', { mode: 'string' }),
+  // The series' store page, kept apart from the volumes because a new one may not be listed yet.
+  storeUrl: varchar('store_url', { length: 2000 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()

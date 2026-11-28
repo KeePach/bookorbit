@@ -58,6 +58,7 @@ export const FORK_SCHEMA_DDL: readonly string[] = [
     CONSTRAINT "series_releases_volume_not_empty_chk" CHECK (char_length("series_releases"."volume") >= 1),
     CONSTRAINT "series_releases_cover_length_chk" CHECK ("series_releases"."cover" is null or char_length("series_releases"."cover") <= 450000)
   )`,
+  `ALTER TABLE "series_release_tracking" ADD COLUMN IF NOT EXISTS "store_url" varchar(2000)`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_custom_css" text DEFAULT '' NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_fullscreen_reading_fixes" boolean DEFAULT false NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_title_page" varchar(8) DEFAULT 'auto' NOT NULL`,

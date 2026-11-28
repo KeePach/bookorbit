@@ -1,6 +1,6 @@
-import { IsBoolean, IsOptional } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
-import type { SeriesReleaseTrackingUpdate } from '@bookorbit/types';
+import { SERIES_RELEASE_URL_MAX_LENGTH, type SeriesReleaseTrackingUpdate } from '@bookorbit/types';
 
 export class UpdateSeriesReleaseTrackingDto implements SeriesReleaseTrackingUpdate {
   @IsOptional()
@@ -14,4 +14,10 @@ export class UpdateSeriesReleaseTrackingDto implements SeriesReleaseTrackingUpda
   @IsOptional()
   @IsBoolean()
   checkedToday?: boolean;
+
+  /** Checked as an http or https link by the service. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(SERIES_RELEASE_URL_MAX_LENGTH)
+  storeUrl?: string | null;
 }
