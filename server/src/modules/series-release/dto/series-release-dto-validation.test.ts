@@ -16,7 +16,7 @@ function run<T>(metatype: new () => T, value: unknown): Promise<T> {
 
 describe('series release DTOs', () => {
   it('trims the volume and accepts clearing optional fields with null', async () => {
-    const dto = await run(CreateSeriesReleaseDto, { volume: '  Vol. 6  ', releaseDate: null, storeUrl: null, note: null, cover: null });
+    const dto = await run(CreateSeriesReleaseDto, { volume: '  Vol. 6  ', releaseDate: null, note: null, cover: null });
     expect(dto.volume).toBe('Vol. 6');
     expect(dto.releaseDate).toBeNull();
   });
@@ -24,6 +24,8 @@ describe('series release DTOs', () => {
   it('rejects an empty volume and unknown properties', async () => {
     await expect(run(CreateSeriesReleaseDto, { volume: '   ' })).rejects.toBeDefined();
     await expect(run(CreateSeriesReleaseDto, { volume: '6', status: 'upcoming' })).rejects.toBeDefined();
+    await expect(run(CreateSeriesReleaseDto, { volume: '6', storeUrl: 'https://store.example/6' })).rejects.toBeDefined();
+    await expect(run(UpdateSeriesReleaseDto, { storeUrl: 'https://store.example/6' })).rejects.toBeDefined();
     await expect(run(CreateSeriesReleaseDto, { volume: 'x'.repeat(61) })).rejects.toBeDefined();
   });
 

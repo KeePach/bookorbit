@@ -27,7 +27,7 @@ import { toSeriesLicense } from './series-license.service';
 import { SeriesReleaseRepository, type SeriesReleasePatch, type SeriesReleaseTrackingPatch } from './series-release.repository';
 import { bumpVolume, isIsoDate, normalizeCover, normalizeHttpUrl, todayIso } from './series-release.validation';
 
-type ReleaseFields = Pick<SeriesReleasePatch, 'releaseDate' | 'storeUrl' | 'note' | 'cover'>;
+type ReleaseFields = Pick<SeriesReleasePatch, 'releaseDate' | 'note' | 'cover'>;
 
 export function toSeriesRelease(row: SeriesReleaseRow): SeriesRelease {
   return {
@@ -35,7 +35,6 @@ export function toSeriesRelease(row: SeriesReleaseRow): SeriesRelease {
     seriesId: row.seriesId,
     volume: row.volume,
     releaseDate: row.releaseDate,
-    storeUrl: row.storeUrl,
     note: row.note,
     cover: row.cover,
     status: row.status,
@@ -91,7 +90,6 @@ export class SeriesReleaseService {
         id: row.id,
         volume: row.volume,
         releaseDate: row.releaseDate,
-        storeUrl: row.storeUrl,
         note: row.note,
         coverVersion: row.hasCover ? row.updatedAt.getTime() : null,
       });
@@ -165,7 +163,6 @@ export class SeriesReleaseService {
       seriesId,
       volume,
       releaseDate: fields.releaseDate ?? null,
-      storeUrl: fields.storeUrl ?? null,
       note: fields.note ?? null,
       cover: fields.cover ?? null,
       createdBy: user.id,
@@ -207,7 +204,7 @@ export class SeriesReleaseService {
       seriesId,
       releaseId,
       nextVolume && nextVolume.length <= SERIES_RELEASE_VOLUME_MAX_LENGTH
-        ? { volume: nextVolume, releaseDate: null, storeUrl: null, note: null, cover: null, createdBy: user.id }
+        ? { volume: nextVolume, releaseDate: null, note: null, cover: null, createdBy: user.id }
         : null,
     );
     if (!result) throw new NotFoundException('Upcoming volume not found');
@@ -267,30 +264,29 @@ export class SeriesReleaseService {
 
     const volume = text(raw.volume);
     const finished = raw.finished === true;
-    // Without a volume there is nothing to hang a store link on but the series itself.
-    const seriesStore = volume ? null : normalizeHttpUrl(raw.store);
-    if (!volume && !finished && !seriesStore) return 'no_volume';
+    const note = text(raw.note);
+    // The script let a link live in the note field; a link there is the store link. Store links
+    // belong to the series, so the volume keeps none.
+    const noteUrl = normalizeHttpUrl(note);
+    const storeUrl = normalizeHttpUrl(raw.store) ?? noteUrl;
+    if (!volume && !finished && !storeUrl) return 'no_volume';
 
     const checked = text(raw.checked);
     await this.releaseRepo.upsertTracking(seriesId, {
       finished,
       ...(isIsoDate(checked) ? { checkedAt: checked } : {}),
-      ...(seriesStore ? { storeUrl: seriesStore } : {}),
+      ...(storeUrl ? { storeUrl } : {}),
     });
     if (finished || !volume) return 'imported';
 
     if (volume.length > SERIES_RELEASE_VOLUME_MAX_LENGTH) return 'volume_too_long';
     if ((await this.releaseRepo.countByStatus(seriesId, 'upcoming')) >= SERIES_RELEASE_MAX_OPEN_PER_SERIES) return 'too_many_volumes';
 
-    const note = text(raw.note);
-    // The script let a link live in the note field; a link there is the store link.
-    const noteUrl = normalizeHttpUrl(note);
     const date = text(raw.date);
     const row = await this.releaseRepo.insert({
       seriesId,
       volume,
       releaseDate: isIsoDate(date) ? date : null,
-      storeUrl: normalizeHttpUrl(raw.store) ?? noteUrl,
       note: noteUrl ? null : note.slice(0, SERIES_RELEASE_NOTE_MAX_LENGTH) || null,
       cover: normalizeCover(raw.cover),
       createdBy: user.id,
@@ -313,7 +309,7 @@ export class SeriesReleaseService {
   }
 
   /** Only the fields the caller sent: `undefined` leaves a field alone and `null` or an empty string clears it. */
-  private readFields(input: { releaseDate?: string | null; storeUrl?: string | null; note?: string | null; cover?: string | null }): ReleaseFields {
+  private readFields(input: { releaseDate?: string | null; note?: string | null; cover?: string | null }): ReleaseFields {
     const fields: ReleaseFields = {};
 
     if (input.releaseDate !== undefined) {
@@ -321,7 +317,6 @@ export class SeriesReleaseService {
       if (value && !isIsoDate(value)) throw new BadRequestException('releaseDate must be a calendar day written YYYY-MM-DD');
       fields.releaseDate = value || null;
     }
-    if (input.storeUrl !== undefined) fields.storeUrl = this.readUrl(input.storeUrl);
     if (input.note !== undefined) fields.note = text(input.note) || null;
     if (input.cover !== undefined) {
       const value = text(input.cover);

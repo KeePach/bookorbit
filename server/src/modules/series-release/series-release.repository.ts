@@ -29,7 +29,6 @@ export interface OpenReleaseRow {
   seriesId: number;
   volume: string;
   releaseDate: string | null;
-  storeUrl: string | null;
   note: string | null;
   hasCover: boolean;
   updatedAt: Date;
@@ -41,8 +40,8 @@ export interface SeriesFacts {
   licensed: boolean | null;
 }
 
-export type SeriesReleaseInsert = Pick<NewSeriesRelease, 'seriesId' | 'volume' | 'releaseDate' | 'storeUrl' | 'note' | 'cover' | 'createdBy'>;
-export type SeriesReleasePatch = Partial<Pick<NewSeriesRelease, 'volume' | 'releaseDate' | 'storeUrl' | 'note' | 'cover' | 'status'>>;
+export type SeriesReleaseInsert = Pick<NewSeriesRelease, 'seriesId' | 'volume' | 'releaseDate' | 'note' | 'cover' | 'createdBy'>;
+export type SeriesReleasePatch = Partial<Pick<NewSeriesRelease, 'volume' | 'releaseDate' | 'note' | 'cover' | 'status'>>;
 export type SeriesReleaseTrackingPatch = Partial<Pick<SeriesReleaseTrackingRow, 'finished' | 'checkedAt' | 'storeUrl'>>;
 
 export interface TrackedSeriesRow {
@@ -113,7 +112,6 @@ export class SeriesReleaseRepository {
         seriesId: seriesReleases.seriesId,
         volume: seriesReleases.volume,
         releaseDate: seriesReleases.releaseDate,
-        storeUrl: seriesReleases.storeUrl,
         note: seriesReleases.note,
         hasCover: sql<boolean>`${seriesReleases.cover} is not null`,
         updatedAt: seriesReleases.updatedAt,

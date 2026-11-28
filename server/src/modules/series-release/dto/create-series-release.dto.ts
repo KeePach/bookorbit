@@ -4,7 +4,6 @@ import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import {
   SERIES_RELEASE_COVER_MAX_LENGTH,
   SERIES_RELEASE_NOTE_MAX_LENGTH,
-  SERIES_RELEASE_URL_MAX_LENGTH,
   SERIES_RELEASE_VOLUME_MAX_LENGTH,
   type SeriesReleaseInput,
 } from '@bookorbit/types';
@@ -23,11 +22,6 @@ export class CreateSeriesReleaseDto implements SeriesReleaseInput {
   @IsString()
   @MaxLength(10)
   releaseDate?: string | null;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(SERIES_RELEASE_URL_MAX_LENGTH)
-  storeUrl?: string | null;
 
   @IsOptional()
   @IsString()

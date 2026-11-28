@@ -46,7 +46,6 @@ export const FORK_SCHEMA_DDL: readonly string[] = [
     "series_id" integer NOT NULL,
     "volume" varchar(60) NOT NULL,
     "release_date" date,
-    "store_url" varchar(2000),
     "note" varchar(1000),
     "cover" text,
     "status" varchar(12) DEFAULT 'upcoming' NOT NULL,
@@ -59,6 +58,22 @@ export const FORK_SCHEMA_DDL: readonly string[] = [
     CONSTRAINT "series_releases_cover_length_chk" CHECK ("series_releases"."cover" is null or char_length("series_releases"."cover") <= 450000)
   )`,
   `ALTER TABLE "series_release_tracking" ADD COLUMN IF NOT EXISTS "store_url" varchar(2000)`,
+  // Volumes used to carry their own store link. A series without a link takes the one from its
+  // newest upcoming volume (else its newest collected one) before the volume column is dropped.
+  // EXECUTE keeps the statement from being planned once the column is gone.
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'series_releases' AND column_name = 'store_url') THEN
+      EXECUTE 'UPDATE "series_release_tracking" AS t SET "store_url" = r."store_url"
+        FROM (
+          SELECT DISTINCT ON ("series_id") "series_id", "store_url"
+          FROM "series_releases"
+          WHERE "store_url" IS NOT NULL AND "store_url" <> ''''
+          ORDER BY "series_id", ("status" = ''upcoming'') DESC, "updated_at" DESC, "id" DESC
+        ) AS r
+        WHERE t."series_id" = r."series_id" AND t."store_url" IS NULL';
+      ALTER TABLE "series_releases" DROP COLUMN "store_url";
+    END IF;
+  END $$`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_custom_css" text DEFAULT '' NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_fullscreen_reading_fixes" boolean DEFAULT false NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_title_page" varchar(8) DEFAULT 'auto' NOT NULL`,

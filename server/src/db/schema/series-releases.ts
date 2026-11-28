@@ -15,7 +15,7 @@ export const seriesReleaseTracking = pgTable('series_release_tracking', {
   checkedAt: date('checked_at', { mode: 'string' }),
   // The last day the "time to check for a date" reminder went out, so it nags monthly, not daily.
   checkNotifiedAt: date('check_notified_at', { mode: 'string' }),
-  // The series' store page, kept apart from the volumes because a new one may not be listed yet.
+  // The series' store page, the only store link: it is there even while no volume is listed.
   storeUrl: varchar('store_url', { length: 2000 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
@@ -36,7 +36,6 @@ export const seriesReleases = pgTable(
       .references(() => bookSeries.id, { onDelete: 'cascade' }),
     volume: varchar('volume', { length: 60 }).notNull(),
     releaseDate: date('release_date', { mode: 'string' }),
-    storeUrl: varchar('store_url', { length: 2000 }),
     note: varchar('note', { length: 1000 }),
     // An https link or a small inline picture; the limit matches SERIES_RELEASE_COVER_MAX_LENGTH.
     cover: text('cover'),

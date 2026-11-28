@@ -18,9 +18,7 @@ function json(body: unknown): Response {
 
 function overview(releaseDate: string | null, checkedAt = '2026-11-10'): SeriesReleasesOverviewResponse {
   return {
-    series: [
-      { seriesId: 3, name: 'Aki Sora', finished: false, checkedAt, releases: [{ id: 1, volume: '6', releaseDate, storeUrl: null, note: null }] },
-    ],
+    series: [{ seriesId: 3, name: 'Aki Sora', finished: false, checkedAt, releases: [{ id: 1, volume: '6', releaseDate, note: null }] }],
   }
 }
 

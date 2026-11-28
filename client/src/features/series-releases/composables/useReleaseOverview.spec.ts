@@ -19,7 +19,7 @@ function response(): SeriesReleasesOverviewResponse {
         name: 'Aki Sora',
         finished: false,
         checkedAt: '2026-11-10',
-        releases: [{ id: 1, volume: '6', releaseDate: '2026-12-19', storeUrl: null, note: null }],
+        releases: [{ id: 1, volume: '6', releaseDate: '2026-12-19', note: null }],
       },
     ],
   }

@@ -10,7 +10,7 @@ export interface UpcomingItem {
   release: SeriesReleaseOverviewRelease | null
   day: Date | null
   kind: TrackedReleaseKind
-  /** The volume's own store link, else the series' one. */
+  /** The series' store link; volumes have none of their own. */
   storeUrl: string | null
   libraryIds: number[]
   licensed: boolean | null
@@ -67,7 +67,7 @@ export function buildUpcomingItems(series: readonly SeriesReleaseOverviewSeries[
         release,
         day: release.releaseDate ? parseLocalDay(release.releaseDate) : null,
         kind,
-        storeUrl: release.storeUrl ?? entry.storeUrl ?? null,
+        storeUrl: entry.storeUrl ?? null,
       })
     }
   }

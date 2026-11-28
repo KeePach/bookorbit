@@ -73,8 +73,8 @@ describe('seriesBadge', () => {
     finished: false,
     checkedAt: '2026-11-10',
     releases: [
-      { id: 1, volume: '6', releaseDate: '2026-11-20', storeUrl: null, note: null },
-      { id: 2, volume: '7', releaseDate: null, storeUrl: null, note: null },
+      { id: 1, volume: '6', releaseDate: '2026-11-20', note: null },
+      { id: 2, volume: '7', releaseDate: null, note: null },
     ],
   }
 
@@ -83,7 +83,7 @@ describe('seriesBadge', () => {
   })
 
   it('asks for a check when no date is known and nobody looked for a while', () => {
-    const stale = { ...series, checkedAt: '2026-01-01', releases: [{ id: 2, volume: '7', releaseDate: null, storeUrl: null, note: null }] }
+    const stale = { ...series, checkedAt: '2026-01-01', releases: [{ id: 2, volume: '7', releaseDate: null, note: null }] }
     expect(seriesBadge(stale, NOW)).toMatchObject({ state: 'undated', checkDue: true })
   })
 
@@ -99,7 +99,7 @@ describe('seriesBadge', () => {
 
 describe('trackedKind', () => {
   const series = { seriesId: 3, name: 'Aki Sora', finished: false, checkedAt: '2026-11-10', releases: [] }
-  const undated = { id: 2, volume: '7', releaseDate: null, storeUrl: null, note: null }
+  const undated = { id: 2, volume: '7', releaseDate: null, note: null }
 
   it('follows the nearest volume', () => {
     expect(trackedKind({ ...series, releases: [{ ...undated, releaseDate: '2026-11-20' }] }, NOW)).toBe('soon')

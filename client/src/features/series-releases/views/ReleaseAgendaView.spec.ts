@@ -41,9 +41,10 @@ function overview(): SeriesReleasesOverviewResponse {
         libraryIds: [1],
         licensed: true,
         coverBookId: 30,
+        storeUrl: 'https://store.example/aki-sora',
         releases: [
-          { id: 1, volume: '6', releaseDate: '2026-12-19', storeUrl: 'https://store.example/6', note: 'Pre-order', coverVersion: 77 },
-          { id: 2, volume: '7', releaseDate: '2027-01-10', storeUrl: null, note: null, coverVersion: null },
+          { id: 1, volume: '6', releaseDate: '2026-12-19', note: 'Pre-order', coverVersion: 77 },
+          { id: 2, volume: '7', releaseDate: '2027-01-10', note: null, coverVersion: null },
         ],
       },
       {
@@ -54,7 +55,7 @@ function overview(): SeriesReleasesOverviewResponse {
         libraryIds: [2],
         licensed: false,
         coverBookId: null,
-        releases: [{ id: 4, volume: '2', releaseDate: null, storeUrl: null, note: null }],
+        releases: [{ id: 4, volume: '2', releaseDate: null, note: null }],
       },
     ],
   }
@@ -152,7 +153,8 @@ describe('ReleaseAgendaView', () => {
     const rows = wrapper.findAll('[data-testid="upcoming-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('Pre-order')
-    expect(wrapper.find('a[href="https://store.example/6"]').attributes('rel')).toContain('noopener')
+    expect(wrapper.findAll('a[href="https://store.example/aki-sora"]')).toHaveLength(2)
+    expect(wrapper.find('a[href="https://store.example/aki-sora"]').attributes('rel')).toContain('noopener')
   })
 
   it('offers to clear filters that match nothing', async () => {

@@ -108,7 +108,7 @@ export function buildReleaseCalendar(series: readonly SeriesReleaseOverviewSerie
       if (!release.releaseDate) continue;
       const extras: string[] = [];
       if (release.note) extras.push(`DESCRIPTION:${escapeText(release.note)}`);
-      if (release.storeUrl) extras.push(`URL:${escapeText(release.storeUrl)}`);
+      if (entry.storeUrl) extras.push(`URL:${escapeText(entry.storeUrl)}`);
       lines.push(
         ...event(`release-${release.id}@bookorbit-series-releases`, release.releaseDate, summaryFor(entry.name, release.volume), stamp, extras),
       );
@@ -119,6 +119,7 @@ export function buildReleaseCalendar(series: readonly SeriesReleaseOverviewSerie
       lines.push(
         ...event(`check-${entry.seriesId}@bookorbit-series-releases`, checkDay, `Look for a release date: ${entry.name}`, stamp, [
           'RRULE:FREQ=MONTHLY',
+          ...(entry.storeUrl ? [`URL:${escapeText(entry.storeUrl)}`] : []),
         ]),
       );
     }

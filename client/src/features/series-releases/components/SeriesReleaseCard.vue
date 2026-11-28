@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CalendarClock, ExternalLink } from '@lucide/vue'
+import { CalendarClock } from '@lucide/vue'
 import type { SeriesRelease } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
 import { useReleaseColors } from '../composables/useReleaseColors'
@@ -64,8 +64,6 @@ const pillStyle = computed(() =>
   custom.value ? { borderColor: tint(custom.value, 40), backgroundColor: tint(custom.value, 10), color: custom.value } : {},
 )
 
-/** The link is shown only when it is plainly a web address, whatever the server stored. */
-const storeUrl = computed(() => (props.release.storeUrl && /^https?:\/\//i.test(props.release.storeUrl) ? props.release.storeUrl : null))
 const cover = computed(() => (props.release.cover && /^(https:\/\/|data:image\/)/i.test(props.release.cover) ? props.release.cover : null))
 </script>
 
@@ -99,15 +97,5 @@ const cover = computed(() => (props.release.cover && /^(https:\/\/|data:image\/)
       </span>
     </component>
     <p v-if="release.note" class="line-clamp-2 text-[11px] text-muted-foreground">{{ release.note }}</p>
-    <a
-      v-if="storeUrl"
-      :href="storeUrl"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
-    >
-      <ExternalLink :size="11" aria-hidden="true" />
-      {{ t('seriesReleases.card.store') }}
-    </a>
   </div>
 </template>

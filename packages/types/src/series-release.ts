@@ -19,7 +19,6 @@ export interface SeriesRelease {
   volume: string;
   /** `YYYY-MM-DD`, or null while no date is known. */
   releaseDate: string | null;
-  storeUrl: string | null;
   note: string | null;
   /** An `https` link or an inline `data:image` picture. */
   cover: string | null;
@@ -36,7 +35,7 @@ export interface SeriesReleaseTracking {
   finished: boolean;
   /** The last day someone looked for a date, `YYYY-MM-DD`. */
   checkedAt: string | null;
-  /** Where to look for the next volume (the series' store page), kept whether or not a volume is listed. */
+  /** Where to look for the next volume (the series' store page), kept whether or not a volume is listed. Volumes have no link of their own. */
   storeUrl: string | null;
 }
 
@@ -52,7 +51,6 @@ export interface SeriesReleasesResponse {
 export interface SeriesReleaseInput {
   volume: string;
   releaseDate?: string | null;
-  storeUrl?: string | null;
   note?: string | null;
   cover?: string | null;
 }
@@ -75,7 +73,7 @@ export interface SeriesReleaseTrackingUpdate {
 }
 
 /** One upcoming volume in the overview. Covers stay out so the whole answer loads in one small request. */
-export interface SeriesReleaseOverviewRelease extends Pick<SeriesRelease, "id" | "volume" | "releaseDate" | "storeUrl" | "note"> {
+export interface SeriesReleaseOverviewRelease extends Pick<SeriesRelease, "id" | "volume" | "releaseDate" | "note"> {
   /**
    * Set when the volume has its own cover, served at `/api/v1/series-releases/{id}/cover`;
    * the number changes whenever the entry does, so it doubles as the cache-buster.
@@ -89,7 +87,7 @@ export interface SeriesReleaseOverviewSeries {
   finished: boolean;
   /** Never null here: the day tracking started counts as the first check. */
   checkedAt: string | null;
-  /** The series' own store link, for when no volume is listed or a volume has no link of its own. */
+  /** The series' store link; volumes have none of their own. */
   storeUrl?: string | null;
   /** Nearest date first, volumes without a date last. */
   releases: SeriesReleaseOverviewRelease[];
@@ -118,6 +116,7 @@ export interface SeriesReleaseImportEntry {
   title?: string | null;
   volume?: string | null;
   date?: string | null;
+  /** Read as the series' store link. */
   store?: string | null;
   note?: string | null;
   cover?: string | null;

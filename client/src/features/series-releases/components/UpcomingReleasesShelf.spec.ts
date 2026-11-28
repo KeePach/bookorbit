@@ -25,8 +25,8 @@ const OVERVIEW: SeriesReleasesOverviewResponse = {
       checkedAt: '2026-11-10',
       coverBookId: 30,
       releases: [
-        { id: 1, volume: '6', releaseDate: '2026-12-19', storeUrl: null, note: null, coverVersion: 5 },
-        { id: 2, volume: '7', releaseDate: null, storeUrl: null, note: null },
+        { id: 1, volume: '6', releaseDate: '2026-12-19', note: null, coverVersion: 5 },
+        { id: 2, volume: '7', releaseDate: null, note: null },
       ],
     },
     {
@@ -35,7 +35,7 @@ const OVERVIEW: SeriesReleasesOverviewResponse = {
       finished: false,
       checkedAt: '2026-11-10',
       coverBookId: 40,
-      releases: [{ id: 3, volume: '2', releaseDate: '2026-11-15', storeUrl: null, note: null }],
+      releases: [{ id: 3, volume: '2', releaseDate: '2026-11-15', note: null }],
     },
     { seriesId: 5, name: 'Animan', finished: false, checkedAt: '2026-09-01', releases: [] },
     { seriesId: 6, name: 'Quiet', finished: false, checkedAt: '2026-11-10', releases: [] },

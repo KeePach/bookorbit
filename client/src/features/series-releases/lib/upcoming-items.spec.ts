@@ -35,15 +35,15 @@ const SAMPLE: SeriesReleaseOverviewSeries[] = [
     libraryIds: [1],
     coverBookId: 30,
     releases: [
-      { id: 1, volume: '6', releaseDate: '2026-11-20', storeUrl: null, note: null, coverVersion: 99 },
-      { id: 2, volume: '7', releaseDate: '2027-01-10', storeUrl: null, note: null, coverVersion: null },
+      { id: 1, volume: '6', releaseDate: '2026-11-20', note: null, coverVersion: 99 },
+      { id: 2, volume: '7', releaseDate: '2027-01-10', note: null, coverVersion: null },
     ],
   }),
   series({
     seriesId: 4,
     name: 'Out Now',
     libraryIds: [2],
-    releases: [{ id: 3, volume: '2', releaseDate: '2026-11-15', storeUrl: null, note: null }],
+    releases: [{ id: 3, volume: '2', releaseDate: '2026-11-15', note: null }],
   }),
   series({ seriesId: 5, name: 'Animan', licensed: true, libraryIds: [2], checkedAt: '2026-09-01' }),
   series({ seriesId: 6, name: 'Fresh', licensed: false, libraryIds: [1] }),
@@ -64,15 +64,15 @@ describe('buildUpcomingItems', () => {
     expect(items[0]).toMatchObject({ seriesName: 'Aki Sora', licensed: true, coverBookId: 30, libraryIds: [1] })
   })
 
-  it('links the volume store page, else the series one, also when nothing is listed', () => {
+  it('links the series store page from every card, also when nothing is listed', () => {
     const items = buildUpcomingItems(
       [
         series({
           seriesId: 3,
           storeUrl: 'https://store.example/series-3',
           releases: [
-            { id: 1, volume: '6', releaseDate: null, storeUrl: 'https://store.example/vol-6', note: null },
-            { id: 2, volume: '7', releaseDate: null, storeUrl: null, note: null },
+            { id: 1, volume: '6', releaseDate: null, note: null },
+            { id: 2, volume: '7', releaseDate: null, note: null },
           ],
         }),
         series({ seriesId: 4, storeUrl: 'https://store.example/series-4' }),
@@ -82,7 +82,7 @@ describe('buildUpcomingItems', () => {
     )
 
     expect(items.map((item) => [item.key, item.storeUrl])).toEqual([
-      ['release-1', 'https://store.example/vol-6'],
+      ['release-1', 'https://store.example/series-3'],
       ['release-2', 'https://store.example/series-3'],
       ['series-4', 'https://store.example/series-4'],
       ['series-5', null],
@@ -150,10 +150,8 @@ describe('the address', () => {
 
 describe('releaseCoverUrl', () => {
   it('points at the cover endpoint with its version, or nowhere', () => {
-    expect(releaseCoverUrl({ id: 4, volume: '6', releaseDate: null, storeUrl: null, note: null, coverVersion: 12 })).toBe(
-      '/api/v1/series-releases/4/cover?v=12',
-    )
-    expect(releaseCoverUrl({ id: 4, volume: '6', releaseDate: null, storeUrl: null, note: null, coverVersion: null })).toBeNull()
+    expect(releaseCoverUrl({ id: 4, volume: '6', releaseDate: null, note: null, coverVersion: 12 })).toBe('/api/v1/series-releases/4/cover?v=12')
+    expect(releaseCoverUrl({ id: 4, volume: '6', releaseDate: null, note: null, coverVersion: null })).toBeNull()
     expect(releaseCoverUrl(null)).toBeNull()
   })
 })

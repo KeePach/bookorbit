@@ -11,7 +11,6 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
     seriesId: 3,
     volume: '6',
     releaseDate: '2026-12-19',
-    storeUrl: 'https://store.example/6',
     note: 'Pre-order',
     cover: null,
     status: 'upcoming',
@@ -61,7 +60,7 @@ describe('SeriesReleaseDialog', () => {
 
     await submit()
 
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: 'Vol. 7', releaseDate: null, storeUrl: null, note: null, cover: null }])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: 'Vol. 7', releaseDate: null, note: null, cover: null }])
     expect(dialog().textContent).not.toContain('Got it')
   })
 
@@ -79,14 +78,12 @@ describe('SeriesReleaseDialog', () => {
 
     expect(field('input[type="text"]').value).toBe('6')
     expect(field('input[type="date"]').value).toBe('2026-12-19')
-    expect(field('input[type="url"]').value).toBe('https://store.example/6')
+    expect(dialog().textContent).not.toContain('Store link')
     expect(dialog().textContent).toContain('Got it')
     expect(dialog().textContent).toContain('Delete')
 
     await submit()
-    expect(wrapper.emitted('submit')?.[0]).toEqual([
-      { volume: '6', releaseDate: '2026-12-19', storeUrl: 'https://store.example/6', note: 'Pre-order', cover: null },
-    ])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: '6', releaseDate: '2026-12-19', note: 'Pre-order', cover: null }])
   })
 
   it('clears a date that was emptied, so the server removes it', async () => {

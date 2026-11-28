@@ -34,7 +34,6 @@ function makeRow(overrides?: Partial<SeriesReleaseRow>): SeriesReleaseRow {
     seriesId: 3,
     volume: '6',
     releaseDate: '2026-12-19',
-    storeUrl: 'https://store.example/6',
     note: null,
     cover: null,
     status: 'upcoming',
@@ -145,18 +144,13 @@ describe('SeriesReleaseService', () => {
     it('adds the volume, clears "no more volumes" and records who added it', async () => {
       const { service, releaseRepo } = makeService();
 
-      const result = await service.create(
-        makeUser(),
-        3,
-        createDto({ releaseDate: '2026-12-19', storeUrl: ' https://store.example/6 ', note: ' preorder ' }),
-      );
+      const result = await service.create(makeUser(), 3, createDto({ releaseDate: '2026-12-19', note: ' preorder ' }));
 
       expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { finished: false });
       expect(releaseRepo.insert).toHaveBeenCalledWith({
         seriesId: 3,
         volume: '6',
         releaseDate: '2026-12-19',
-        storeUrl: 'https://store.example/6',
         note: 'preorder',
         cover: null,
         createdBy: 7,
@@ -177,11 +171,10 @@ describe('SeriesReleaseService', () => {
       await expect(service.create(makeUser(), 3, createDto())).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('rejects a date that is not a real day, a bad link and a bad cover before writing anything', async () => {
+    it('rejects a date that is not a real day and a bad cover before writing anything', async () => {
       const { service, releaseRepo } = makeService();
 
       await expect(service.create(makeUser(), 3, createDto({ releaseDate: '2026-02-30' }))).rejects.toBeInstanceOf(BadRequestException);
-      await expect(service.create(makeUser(), 3, createDto({ storeUrl: 'javascript:alert(1)' }))).rejects.toBeInstanceOf(BadRequestException);
       await expect(service.create(makeUser(), 3, createDto({ cover: 'http://img.example/c.jpg' }))).rejects.toBeInstanceOf(BadRequestException);
       expect(releaseRepo.upsertTracking).not.toHaveBeenCalled();
       expect(releaseRepo.insert).not.toHaveBeenCalled();
@@ -248,7 +241,7 @@ describe('SeriesReleaseService', () => {
       releaseRepo.findById.mockResolvedValue(makeRow({ volume: 'Vol. 6' }));
       releaseRepo.collect.mockResolvedValue({
         collected: makeRow({ status: 'collected' }),
-        next: makeRow({ id: 2, volume: 'Vol. 7', releaseDate: null, storeUrl: null }),
+        next: makeRow({ id: 2, volume: 'Vol. 7', releaseDate: null }),
       });
 
       const result = await service.collect(makeUser(), 3, 1);
@@ -256,7 +249,6 @@ describe('SeriesReleaseService', () => {
       expect(releaseRepo.collect).toHaveBeenCalledWith(3, 1, {
         volume: 'Vol. 7',
         releaseDate: null,
-        storeUrl: null,
         note: null,
         cover: null,
         createdBy: 7,
@@ -387,18 +379,19 @@ describe('SeriesReleaseService', () => {
         seriesId: 3,
         volume: '6',
         releaseDate: '2026-12-19',
-        storeUrl: 'https://store.example/6',
         cover: 'https://img.example/c.jpg',
       });
-      expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { finished: false, checkedAt: '2026-11-01' });
+      expect(releaseRepo.insert.mock.calls[0][0]).not.toHaveProperty('storeUrl');
+      expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { finished: false, checkedAt: '2026-11-01', storeUrl: 'https://store.example/6' });
     });
 
-    it('treats a link in the note as the store link, as the script allowed', async () => {
+    it('treats a link in the note as the series store link, as the script allowed', async () => {
       const { service, releaseRepo } = makeService();
 
       await service.importEntries(makeUser(), { entries: [{ sid: 3, volume: '6', note: 'https://store.example/6' }] });
 
-      expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({ storeUrl: 'https://store.example/6', note: null });
+      expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { finished: false, storeUrl: 'https://store.example/6' });
+      expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({ note: null });
     });
 
     it('drops an invalid date or cover instead of failing the entry', async () => {
@@ -457,8 +450,8 @@ describe('SeriesReleaseService', () => {
       ]);
       releaseRepo.listOpenForSeries.mockResolvedValue([
         makeRow({ id: 1, seriesId: 3, volume: '6', releaseDate: '2026-12-19' }),
-        makeRow({ id: 2, seriesId: 3, volume: '7', releaseDate: null, storeUrl: null }),
-        makeRow({ id: 4, seriesId: 5, volume: '2', releaseDate: null, storeUrl: null }),
+        makeRow({ id: 2, seriesId: 3, volume: '7', releaseDate: null }),
+        makeRow({ id: 4, seriesId: 5, volume: '2', releaseDate: null }),
       ]);
 
       const result = await service.overview(makeUser());
@@ -502,8 +495,8 @@ describe('SeriesReleaseService', () => {
         { seriesId: 5, name: 'Alpha', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW },
       ]);
       releaseRepo.listOpenForSeries.mockResolvedValue([
-        { id: 1, seriesId: 3, volume: '6', releaseDate: '2026-12-19', storeUrl: null, note: null, hasCover: true, updatedAt: edited },
-        { id: 2, seriesId: 3, volume: '7', releaseDate: null, storeUrl: null, note: null, hasCover: false, updatedAt: edited },
+        { id: 1, seriesId: 3, volume: '6', releaseDate: '2026-12-19', note: null, hasCover: true, updatedAt: edited },
+        { id: 2, seriesId: 3, volume: '7', releaseDate: null, note: null, hasCover: false, updatedAt: edited },
       ]);
       releaseRepo.listSeriesFacts.mockResolvedValue(new Map([[3, { libraryIds: [1, 2], coverBookId: 40, licensed: true }]]));
 

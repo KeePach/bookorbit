@@ -18,7 +18,6 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
     seriesId: 3,
     volume: '6',
     releaseDate: '2026-12-19',
-    storeUrl: null,
     note: null,
     cover: null,
     status: 'upcoming',

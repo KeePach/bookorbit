@@ -3,13 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ImagePlus, Trash2, X } from '@lucide/vue'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import {
-  SERIES_RELEASE_NOTE_MAX_LENGTH,
-  SERIES_RELEASE_URL_MAX_LENGTH,
-  SERIES_RELEASE_VOLUME_MAX_LENGTH,
-  type SeriesRelease,
-  type SeriesReleaseInput,
-} from '@bookorbit/types'
+import { SERIES_RELEASE_NOTE_MAX_LENGTH, SERIES_RELEASE_VOLUME_MAX_LENGTH, type SeriesRelease, type SeriesReleaseInput } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { fileToCoverDataUrl } from '../lib/cover-image'
 
@@ -31,7 +25,6 @@ const formId = `series-release-${useId()}`
 
 const volume = ref('')
 const releaseDate = ref('')
-const storeUrl = ref('')
 const note = ref('')
 const cover = ref<string | null>(null)
 const coverError = ref<string | null>(null)
@@ -54,7 +47,6 @@ watch(
     if (!open) return
     volume.value = release?.volume ?? ''
     releaseDate.value = release?.releaseDate ?? ''
-    storeUrl.value = release?.storeUrl ?? ''
     note.value = release?.note ?? ''
     cover.value = release?.cover ?? null
     coverError.value = null
@@ -84,7 +76,6 @@ function handleSubmit() {
   emit('submit', {
     volume: volume.value.trim(),
     releaseDate: releaseDate.value || null,
-    storeUrl: storeUrl.value.trim() || null,
     note: note.value.trim() || null,
     cover: cover.value,
   })
@@ -125,19 +116,6 @@ function handleSubmit() {
             <label :for="`${formId}-date`" class="settings-label block">{{ t('seriesReleases.dialog.releaseDate') }}</label>
             <input :id="`${formId}-date`" v-model="releaseDate" type="date" class="input-field w-full" />
             <p class="settings-hint">{{ t('seriesReleases.dialog.releaseDateHint') }}</p>
-          </div>
-
-          <div class="space-y-1.5">
-            <label :for="`${formId}-store`" class="settings-label block">{{ t('seriesReleases.dialog.storeUrl') }}</label>
-            <input
-              :id="`${formId}-store`"
-              v-model="storeUrl"
-              type="url"
-              autocomplete="off"
-              :maxlength="SERIES_RELEASE_URL_MAX_LENGTH"
-              placeholder="https://"
-              class="input-field w-full"
-            />
           </div>
 
           <div class="space-y-1.5">

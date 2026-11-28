@@ -11,7 +11,6 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
     seriesId: 3,
     volume: 'Vol. 6',
     releaseDate: '2026-12-19',
-    storeUrl: null,
     note: null,
     cover: null,
     status: 'upcoming',
@@ -44,17 +43,8 @@ describe('SeriesReleaseCard', () => {
     expect(editor.emitted('select')?.[0]).toEqual([release()])
   })
 
-  it('links the store page only for a web address', () => {
-    const linked = mountCard({ release: release({ storeUrl: 'https://store.example/6' }) })
-    const link = linked.find('a')
-    expect(link.attributes('href')).toBe('https://store.example/6')
-    expect(link.attributes('rel')).toContain('noopener')
-
-    expect(
-      mountCard({ release: release({ storeUrl: 'javascript:alert(1)' }) })
-        .find('a')
-        .exists(),
-    ).toBe(false)
+  it('has no store link of its own: the series keeps the only one', () => {
+    expect(mountCard({}).find('a').exists()).toBe(false)
   })
 
   it('draws a cover only from an https link or an inline image', () => {
