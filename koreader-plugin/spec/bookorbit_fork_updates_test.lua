@@ -333,6 +333,52 @@ assert(result.reopened == false and sidecars[SAME].summary.status == "complete" 
     "a repackaged copy with the same chapters stays finished at 100%")
 assert(result.percent == nil, "an unchanged percentage is not reported for upload")
 
+-- New chapters sent over USB and never opened: the file on disk already has them, so BookOrbit's
+-- copy is compared with the chapter text of the copy that was read, which the fork recorded.
+local USB = ROOT .. "/Fanfic/Usb - Author.epub"
+local calibre_sent = zipOf({ { "mimetype", "application/epub+zip" }, { "OEBPS/cover.jpg", IMAGE },
+    { "OEBPS/file0001.xhtml", string.rep("a", 900) }, { "OEBPS/File0002.XHTML", string.rep("b", 100) },
+    { "content.opf", "<package version='calibre-usb'/>" } })
+writeAll(USB, calibre_sent)
+account.paths[USB] = { bookFileId = 7, bookId = 70, hash = "copy-read", textSize = 900 }
+server.files[7] = { bookId = 70, title = "Usb", content = readAll(NEW_EPUB), mtimeMs = NOV_20 }
+sidecars[USB] = { summary = { status = "complete", modified = "2026-11-01" }, percent_finished = 1.0, partial_md5_checksum = "copy-read" }
+pending = Updates.find(server.client, account, { 7 })
+local usb_item
+for _, candidate in ipairs(pending) do if candidate.path == USB then usb_item = candidate end end
+assert(usb_item and usb_item.oldHash == calibre_sent, "the USB copy on disk is what gets replaced")
+result = assert(Updates.install(account, usb_item, assert(Updates.download(server.client, usb_item))))
+assert(result.reopened == true and sidecars[USB].summary.status == "reading", "the finished book is reopened")
+assert(math.abs(sidecars[USB].percent_finished - 0.9) < 1e-4, "its percentage is scaled from the copy that was read")
+assert(account.paths[USB].textSize == 1000, "the index moves to the new copy's chapter text")
+
+-- The same, but the USB copy was opened (and finished) before the sync: the file on disk is the copy read.
+writeAll(USB, calibre_sent)
+account.paths[USB] = { bookFileId = 7, bookId = 70, hash = "copy-read", textSize = 900 }
+sidecars[USB] = { summary = { status = "complete", modified = "2026-11-02" }, percent_finished = 1.0, partial_md5_checksum = calibre_sent }
+pending = Updates.find(server.client, account, { 7 })
+for _, candidate in ipairs(pending) do if candidate.path == USB then usb_item = candidate end end
+result = assert(Updates.install(account, usb_item, assert(Updates.download(server.client, usb_item))))
+assert(result.reopened == false and sidecars[USB].summary.status == "complete" and sidecars[USB].percent_finished == 1.0,
+    "a USB copy finished on the device stays finished")
+
+-- A book in progress whose USB copy was never opened is scaled from the copy read, not lifted.
+writeAll(USB, calibre_sent)
+account.paths[USB] = { bookFileId = 7, bookId = 70, hash = "copy-read", textSize = 900 }
+sidecars[USB] = { summary = { status = "reading" }, percent_finished = 0.5, partial_md5_checksum = "copy-read" }
+pending = Updates.find(server.client, account, { 7 })
+for _, candidate in ipairs(pending) do if candidate.path == USB then usb_item = candidate end end
+result = assert(Updates.install(account, usb_item, assert(Updates.download(server.client, usb_item))))
+assert(result.reopened == false and math.abs(sidecars[USB].percent_finished - 0.45) < 1e-4, "50% of the copy read is 45% of the new one")
+
+-- Without a recorded chapter text, or without a measured new copy, the file on disk is the baseline.
+local plain = { oldText = 1000, newText = 1000, ratio = 1 }
+assert(Updates.withReadBaseline(plain, nil, "d", "o") == plain, "no recorded text keeps the measure")
+assert(Updates.withReadBaseline(plain, 0, "d", "o") == plain, "a text the fork could not measure keeps the measure")
+assert(Updates.withReadBaseline({ ratio = 0.5 }, 900, "d", "o").ratio == 0.5, "without a measured new copy the size ratio stays")
+assert(Updates.withReadBaseline(plain, 900, "d", "d") == plain, "a copy opened on the device keeps the measure")
+assert(Updates.withReadBaseline(plain, 900, "d", nil).oldText == 900, "no checksum in the sidecar means the disk copy was never opened")
+
 -- BookOrbit hears about every change: reopened books first, then each changed percentage with the
 -- position, so its copy is never ahead of the book.
 local calls = {}

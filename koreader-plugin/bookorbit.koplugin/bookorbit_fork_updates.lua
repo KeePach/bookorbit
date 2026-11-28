@@ -243,6 +243,27 @@ local function tellUpstreamState(item)
     end
 end
 
+local function sidecarChecksum(path)
+    local ok, checksum = pcall(function()
+        local DocSettings = dep("DocSettings")
+        if not DocSettings:hasSidecarFile(path) then return nil end
+        return DocSettings:open(path):readSetting("partial_md5_checksum")
+    end)
+    return ok and type(checksum) == "string" and checksum or nil
+end
+
+-- The status and percentage in the sidecar belong to the copy KOReader last opened. A copy Calibre
+-- sent over USB that was never opened is not that copy: it may already hold the new chapters, so
+-- measuring against it finds nothing new. The chapter text the fork recorded for the path stands in
+-- for the copy that was read, unless KOReader has opened the copy on disk since.
+function Updates.withReadBaseline(measure, known_text, disk_hash, opened_hash)
+    local baseline = tonumber(known_text)
+    if not baseline or baseline <= 0 or not measure.newText or measure.newText <= 0 then return measure end
+    if opened_hash and opened_hash == disk_hash then return measure end
+    if baseline == measure.oldText then return measure end
+    return { oldText = baseline, newText = measure.newText, ratio = baseline / measure.newText, diskText = measure.oldText }
+end
+
 --- Swaps the downloaded copy in and brings every record of the book up to date.
 --- Returns { reopened = bool } or nil plus an error.
 function Updates.install(account, item, temp)
@@ -251,6 +272,12 @@ function Updates.install(account, item, temp)
     local temp_attributes = lfs.attributes(temp) or {}
     local measure_ok, measure = pcall(Updates.measure, item.path, temp, old_attributes.size, temp_attributes.size)
     if not measure_ok then measure = {} end
+    local known = account.paths[item.path]
+    measure = Updates.withReadBaseline(measure, type(known) == "table" and known.textSize or nil,
+        item.oldHash, sidecarChecksum(item.path))
+    if measure.diskText then
+        log("info", "BookOrbit fork: file changed on the device without being opened, compared with the copy read:", item.path)
+    end
     local ok, err = swap(item.path, temp)
     if not ok then
         dep("remove")(temp)
