@@ -168,6 +168,33 @@ const request = (overrides: Partial<AiRequest> = {}): AiRequest => ({
   jobId: 'job-1',
   ...overrides,
 });
+it('identifies OpenCode Go requests and reuses the session only within a completion', async () => {
+  const { client, sent, respondInOrder } = setup({ conn: connection({ baseUrl: 'https://opencode.ai/inference/go/openai/v1' }) });
+  respondInOrder(status(503), reply(VALID_JSON));
+
+  await client.complete(request());
+  expect(sent).toHaveLength(2);
+  const session = sent[0].headers['x-opencode-session'];
+  expect(session).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent[0].headers['User-Agent']).toMatch(/^BookOrbit\b/);
+  expect(sent[1].headers['x-opencode-session']).toBe(session);
+
+  await client.complete(request());
+  expect(sent[2].headers['x-opencode-session']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent[2].headers['x-opencode-session']).not.toBe(session);
+});
+
+it('preserves headers explicitly set on an existing OpenCode Go connection', async () => {
+  const headers = [
+    { name: 'user-agent', value: 'Configured agent' },
+    { name: 'X-OpenCode-Session', value: 'configured-session' },
+  ];
+  const { client, sent } = setup({ conn: connection({ baseUrl: 'https://opencode.ai/zen/go/v1', headers }) });
+  await client.complete(request());
+  expect(Object.keys(sent[0].headers).filter((name) => /^(user-agent|x-opencode-session)$/i.test(name))).toEqual(headers.map(({ name }) => name));
+  expect(sent[0].headers).toMatchObject({ 'user-agent': 'Configured agent', 'X-OpenCode-Session': 'configured-session' });
+});
+
 const bodyOf = (sent: AiHttpRequest) => JSON.parse(sent.body ?? '{}') as Record<string, any>;
 const errorOf = (promise: Promise<unknown>) =>
   promise.then(
@@ -210,7 +237,10 @@ describe('AiClient', () => {
     it('retries once with the validation error appended, then succeeds', async () => {
       const { client, respondInOrder, sent, rows } = setup();
       respondInOrder(reply('{"names":[{"name":"Elizabeth Bennet"}]}'), reply(`Sure! ${VALID_JSON}`));
-      await expect(client.complete(request())).resolves.toMatchObject({ json: { names: [{ kind: 'person' }] } });
+      await expect(client.complete(request())).resolves.toMatchObject({
+        json: { names: [{ kind: 'person' }] },
+        usage: { input: 2000, output: 400, cost: 0.0036 },
+      });
 
       const messages = bodyOf(sent[1]).messages as Array<{ role: string; content: string }>;
       expect(messages.slice(1)).toEqual([
@@ -231,6 +261,7 @@ describe('AiClient', () => {
       expect(error).toBeInstanceOf(AiError);
       expect(error?.code).toBe('invalid-json');
       expect(error?.details.validation).toBe('The reply did not contain a JSON object');
+      expect(error?.spent).toEqual({ input: 2000, output: 400, cost: 0.0036 });
       expect(rows).toHaveLength(2);
     });
 
@@ -257,9 +288,10 @@ describe('AiClient', () => {
     it('retries once with double the output allowance', async () => {
       const { client, respondInOrder, sent, rows } = setup();
       respondInOrder(reply('{"names":[', 'length'), reply(VALID_JSON));
-      await client.complete(request());
+      const result = await client.complete(request());
       expect(sent.map((entry) => bodyOf(entry).max_tokens)).toEqual([800, 1600]);
       expect(rows.map((row) => row.outcome)).toEqual(['length', 'ok']);
+      expect(result.usage).toEqual({ input: 2000, output: 400, cost: 0.0036 });
     });
 
     it("caps the retry at the model's limit, and fails too-long when that leaves no room", async () => {
@@ -277,14 +309,19 @@ describe('AiClient', () => {
     it('fails too-long when the doubled reply is cut short too', async () => {
       const { client, respond, rows } = setup();
       respond(() => reply('{', 'length'));
-      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({ code: 'too-long' });
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({
+        code: 'too-long',
+        spent: { input: 2000, output: 400, cost: 0.0036 },
+      });
       expect(rows.map((row) => row.outcome)).toEqual(['length', 'length']);
     });
 
     it('maps a context-length error to too-long, which features split on', async () => {
       const { client, respondInOrder } = setup();
       respondInOrder(loadFixture('openai-chat', 'context-length'));
-      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({ code: 'too-long' });
+      const error = await errorOf(client.complete(request()));
+      expect(error).toMatchObject({ code: 'too-long' });
+      expect(error?.spent).toBeUndefined();
     });
   });
 

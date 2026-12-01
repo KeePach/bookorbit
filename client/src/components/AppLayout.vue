@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
 import AppSidebar from '@/components/AppSidebar.vue'
@@ -9,6 +9,7 @@ import BookMetadataFetchWidget from '@/features/book-metadata-fetch/components/B
 import KccConvertDialogHost from '@/features/fork-kcc/components/KccConvertDialogHost.vue'
 import KccProgressCard from '@/features/fork-kcc/components/KccProgressCard.vue'
 import { useAppStyleScope } from '@/composables/useAppStyleScope'
+import { useShellGlowAnchor } from '@/composables/useShellGlowAnchor'
 import { useShellServices } from '@/composables/useShellServices'
 import { useThemeStore } from '@/stores/theme'
 
@@ -16,6 +17,9 @@ const route = useRoute()
 const themeStore = useThemeStore()
 useAppStyleScope()
 useShellServices()
+
+const shellGlow = ref<HTMLElement | null>(null)
+useShellGlowAnchor(shellGlow)
 
 const BOOK_ROUTE_NAMES = new Set(['book-detail'])
 
@@ -57,7 +61,7 @@ const viewKey = computed(() => {
   <SidebarProvider class="app-shell min-h-svh" :class="themeStore.appliedBackgroundClass">
     <AppSidebar />
     <SidebarInset class="app-shell-inset flex flex-col h-svh overflow-hidden relative bg-transparent pb-(--shell-gap)">
-      <div aria-hidden="true" class="shell-glow" />
+      <div ref="shellGlow" aria-hidden="true" class="shell-glow" />
       <!-- No global header: the sidebar holds the shell controls. Phones get a slim bar only on
            pages that do not open with their own title row. -->
       <MobileShellBar />

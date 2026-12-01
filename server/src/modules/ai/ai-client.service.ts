@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { AiFailureCode, AiJsonSupport, AiModelPrices, AiSlot, AiUsageOutcome } from '@bookorbit/types';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import type { AiAdapter, AiAdapterResult, AiAdapterUsage, AiMessage, AiProviderError } from './adapters/ai-adapter.interface';
+import type { AiAdapter, AiAdapterResult, AiAdapterTarget, AiAdapterUsage, AiMessage, AiProviderError } from './adapters/ai-adapter.interface';
 import { EFFORT_PARAMETERS, isWebPage } from './adapters/ai-adapter-common';
 import { AI_ADAPTERS } from './adapters';
 import { AiBudgetService, toMicros } from './ai-budget.service';
@@ -15,6 +15,7 @@ import { AiLedgerRepository } from './ai-ledger.repository';
 import { AiLimiterAbortedError, AiLimiterService } from './ai-limiter';
 import { aiMonthKey } from './ai-month';
 import { AI_MAX_RESPONSE_BYTES, AiHttpService, AiNetworkError, classifyAiNetworkError, type AiHttpResponse } from './ai-network';
+import { aiProviderTarget } from './ai-provider-target';
 import { scrubSecrets } from './ai-scrub';
 import { AiSettingsService, type AiSettingsSnapshot } from './ai-settings.service';
 import { readSseEvents } from './ai-sse';
@@ -67,10 +68,13 @@ interface Run {
   choice: AiSlotChoice;
   connection: ResolvedAiConnection & { id: number };
   adapter: AiAdapter;
+  target: AiAdapterTarget;
   settings: AiSettingsSnapshot;
   json: AiJsonSupport | 'none';
   messages: AiMessage[];
   maxOutputTokens: number;
+  /** Every attempt the provider billed for, so retries count toward the job as well as the ledger. */
+  spent: { usage: AiAdapterUsage; cost: number | null };
   lengthRetried: boolean;
   repaired: boolean;
   transientFailures: number;
@@ -132,12 +136,17 @@ export class AiClient {
 
   async complete(request: AiRequest, options: AiCompleteOptions = {}): Promise<AiResult> {
     const run = await this.prepare(request, options, false);
-    for (let number = 1; number <= MAX_ATTEMPTS; number++) {
-      const step = await this.attempt(run, number);
-      if ('done' in step) return step.done;
-      if (!(await this.beforeRetry(run, step))) break;
+    try {
+      for (let number = 1; number <= MAX_ATTEMPTS; number++) {
+        const step = await this.attempt(run, number);
+        if ('done' in step) return step.done;
+        if (!(await this.beforeRetry(run, step))) break;
+      }
+      return await this.giveUp(run);
+    } catch (err) {
+      if (err instanceof AiError && hasSpent(run)) err.spent = spentUsage(run);
+      throw err;
     }
-    return this.giveUp(run);
   }
 
   /**
@@ -169,20 +178,23 @@ export class AiClient {
       (request.jobId ? await this.bridge.jobSlotChoice(request.jobId, request.slot) : null) ??
       (await this.resolveSlot(request.slot, settings));
     const connection = (await this.connections.resolve(choice.connectionId)) as ResolvedAiConnection & { id: number };
+    const target = aiProviderTarget(connection);
     return {
       request,
       choice,
       connection,
       adapter: AI_ADAPTERS[connection.apiType],
+      target,
       settings,
       json: !request.schema ? 'none' : choice.jsonMode === 'auto' ? (connection.jsonSupport ?? 'schema') : choice.jsonMode,
       messages: [{ role: 'user', content: userContent(request) }],
       maxOutputTokens: request.maxOutputTokens,
+      spent: { usage: { input: 0, output: 0, reasoning: 0, cached: 0 }, cost: null },
       lengthRetried: false,
       repaired: false,
       transientFailures: 0,
       lastTransient: null,
-      secrets: AiConnectionService.secretsOf(connection),
+      secrets: AiConnectionService.secretsOf(target),
       host: hostOf(connection.baseUrl),
       transientLimit: interactive ? AI_STREAM_TRIES : AI_MAX_TRIES,
       delays: interactive ? this.streamRetryDelaysMs : this.retryDelaysMs,
@@ -205,20 +217,17 @@ export class AiClient {
     const { request, choice, connection, adapter } = run;
     await this.budget.checkRequest({ feature: request.feature, jobId: request.jobId, worstCaseMicros: this.worstCase(run) });
 
-    const httpRequest = adapter.buildRequest(
-      { baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers },
-      {
-        model: choice.model,
-        system: request.system,
-        messages: run.messages,
-        json: 'none',
-        maxOutputTokens: run.maxOutputTokens,
-        effort: choice.effort ?? request.effort,
-        effortChosen: choice.effort !== undefined,
-        omit: this.omitFor(run),
-        stream: true,
-      },
-    );
+    const httpRequest = adapter.buildRequest(run.target, {
+      model: choice.model,
+      system: request.system,
+      messages: run.messages,
+      json: 'none',
+      maxOutputTokens: run.maxOutputTokens,
+      effort: choice.effort ?? request.effort,
+      effortChosen: choice.effort !== undefined,
+      omit: this.omitFor(run),
+      stream: true,
+    });
 
     const release = await this.acquire(run);
     const attempt: Attempt = { number, startedAt: new Date() };
@@ -335,7 +344,7 @@ export class AiClient {
     await this.record(run, attempt, outcome, usage, cost, durationMs);
     if (reply.finish === 'stop' || reply.finish === 'length') await this.clearSlotHealth(run);
     const refused = reply.finish === 'refused' || reply.finish === 'filtered';
-    return { text: refused ? '' : reply.text, usage: toUsage(usage, cost), finish: reply.finish, model: reply.model || run.choice.model };
+    return { text: refused ? '' : reply.text, usage: spentUsage(run), finish: reply.finish, model: reply.model || run.choice.model };
   }
 
   private async recordEstimate(run: Run, attempt: Attempt, outcome: AiUsageOutcome, received: string): Promise<void> {
@@ -374,20 +383,17 @@ export class AiClient {
     const { request, choice, connection, adapter } = run;
     await this.budget.checkRequest({ feature: request.feature, jobId: request.jobId, worstCaseMicros: this.worstCase(run) });
 
-    const httpRequest = adapter.buildRequest(
-      { baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers },
-      {
-        model: choice.model,
-        system: request.system,
-        messages: run.messages,
-        json: run.json,
-        schema: request.schema,
-        maxOutputTokens: run.maxOutputTokens,
-        effort: choice.effort ?? request.effort,
-        effortChosen: choice.effort !== undefined,
-        omit: this.omitFor(run),
-      },
-    );
+    const httpRequest = adapter.buildRequest(run.target, {
+      model: choice.model,
+      system: request.system,
+      messages: run.messages,
+      json: run.json,
+      schema: request.schema,
+      maxOutputTokens: run.maxOutputTokens,
+      effort: choice.effort ?? request.effort,
+      effortChosen: choice.effort !== undefined,
+      omit: this.omitFor(run),
+    });
 
     const release = await this.acquire(run);
     const attempt: Attempt = { number, startedAt: new Date() };
@@ -419,11 +425,10 @@ export class AiClient {
   private async onReply(run: Run, attempt: Attempt, reply: AiAdapterResult, response: AiHttpResponse): Promise<Step> {
     const { request, choice } = run;
     const cost = costOf(reply.usage, choice.prices);
-    const usage = toUsage(reply.usage, cost);
     const result = (text: string, json?: unknown): AiResult => ({
       text,
       ...(json !== undefined ? { json } : {}),
-      usage,
+      usage: spentUsage(run),
       finish: reply.finish,
       model: reply.model || choice.model,
     });
@@ -630,6 +635,13 @@ export class AiClient {
     status?: number,
   ): Promise<void> {
     const { request, choice, connection } = run;
+    run.spent.usage = {
+      input: run.spent.usage.input + usage.input,
+      output: run.spent.usage.output + usage.output,
+      reasoning: run.spent.usage.reasoning + usage.reasoning,
+      cached: run.spent.usage.cached + usage.cached,
+    };
+    if (cost !== null) run.spent.cost = (run.spent.cost ?? 0) + cost;
     try {
       await this.ledger.insert({
         at: attempt.startedAt,
@@ -708,6 +720,15 @@ function costOf(usage: AiAdapterUsage, prices: AiModelPrices | null): number | n
   if (usage.cost !== undefined) return usage.cost;
   if (!prices) return null;
   return (usage.input * prices.input + usage.output * prices.output) / 1_000_000;
+}
+
+function spentUsage(run: Run): AiUsage {
+  return toUsage(run.spent.usage, run.spent.cost);
+}
+
+function hasSpent(run: Run): boolean {
+  const { usage, cost } = run.spent;
+  return cost !== null || usage.input + usage.output + usage.reasoning > 0;
 }
 
 function toUsage(usage: AiAdapterUsage, cost: number | null): AiUsage {
