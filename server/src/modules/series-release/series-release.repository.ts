@@ -141,7 +141,11 @@ export class SeriesReleaseRepository {
         .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
         .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
         .where(and(inArray(bookSeriesMemberships.seriesId, seriesIds), inArray(books.libraryId, libraryIds), ...filterClauses))
-        .orderBy(bookSeriesMemberships.seriesId, ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, 'DESC'), desc(books.addedAt)),
+        .orderBy(
+          bookSeriesMemberships.seriesId,
+          ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'DESC'),
+          desc(books.addedAt),
+        ),
       this.db
         .select({ seriesId: seriesLicenses.seriesId, licensed: seriesLicenses.licensed, override: seriesLicenses.override })
         .from(seriesLicenses)

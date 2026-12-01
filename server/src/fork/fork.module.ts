@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { CommonModule } from '../common/common.module';
 import { BookModule } from '../modules/book/book.module';
+import { KoreaderAuthFailureLimiter } from '../modules/koreader/koreader-auth-failure-limiter';
 import { KoreaderAuthGuard } from '../modules/koreader/koreader-auth.guard';
 import { KoreaderModule } from '../modules/koreader/koreader.module';
 import { UserBookStatusModule } from '../modules/user-book-status/user-book-status.module';
@@ -25,6 +26,7 @@ import { KoreaderForkController } from './koreader-fork.controller';
   controllers: [KoreaderForkController],
   providers: [
     forkSchemaProvider,
+    KoreaderAuthFailureLimiter,
     KoreaderAuthGuard,
     CalibreRefsRepository,
     CalibreRefsIndexerService,
