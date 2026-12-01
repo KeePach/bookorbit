@@ -5,6 +5,7 @@ import { CalendarClock } from '@lucide/vue'
 import { formatDate } from '@/i18n/formatters'
 import { useReleaseColors } from '../composables/useReleaseColors'
 import { useTrackedRelease } from '../composables/useTrackedRelease'
+import { bookSeriesIds, type BookSeriesRef } from '../lib/book-series-ids'
 import { daysUntil, parseLocalDay } from '../lib/release-state'
 import { chipStyle, overlayTextStyle } from '../lib/release-style'
 
@@ -14,6 +15,8 @@ const props = withDefaults(
     seriesId?: number | null
     /** A book can sit in several series; the badge shows the tracked one with the nearest date. */
     seriesIds?: (number | null | undefined)[]
+    /** A book card: follows the book's series and every series it is a member of. */
+    book?: BookSeriesRef | null
     /** `chip` sits in a card's text rows; `overlay` matches the dark pills on a book cover. */
     variant?: 'chip' | 'overlay'
     /** Today, for tests; the real clock otherwise. */
@@ -25,7 +28,7 @@ const props = withDefaults(
 const { t } = useI18n()
 
 const { badge, kind } = useTrackedRelease(
-  () => [props.seriesId, ...(props.seriesIds ?? [])],
+  () => [props.seriesId, ...(props.seriesIds ?? []), ...bookSeriesIds(props.book)],
   () => props.now,
 )
 

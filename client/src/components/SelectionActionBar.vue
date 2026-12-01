@@ -1,6 +1,12 @@
+<script lang="ts">
+// Fork imports: kept out of the import list below so upstream merges do not touch them.
+import KccSelectionMenuItem from '@/features/fork-kcc/components/KccSelectionMenuItem.vue'
+import { useKccSelectionAction } from '@/features/fork-kcc/composables/useKccSelectionAction'
+</script>
+
 <script setup lang="ts">
 import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
-import { computed, getCurrentInstance, nextTick, ref, useSlots, watch } from 'vue'
+import { computed, nextTick, ref, useSlots, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   BookOpen,
@@ -8,7 +14,6 @@ import {
   Download,
   FileSpreadsheet,
   FolderInput,
-  Wand2,
   Link2,
   FolderMinus,
   FolderPlus,
@@ -114,7 +119,6 @@ const emit = defineEmits<{
   'set-field': [field: BulkEditableField, value: BulkEditableValue]
   'lock-metadata': [locked: boolean]
   'move-to-library': []
-  /** Fork: convert the selected comics with KCC. */
   'kcc-convert': []
   merge: []
   link: []
@@ -320,13 +324,10 @@ function cancelEmbedAudioCover() {
   embedConfirmOpen.value = false
 }
 
-// Fork: only pages that open the KCC dialog listen for this, so the item shows only there.
-const kccConvertHandled = Boolean(getCurrentInstance()?.vnode.props?.onKccConvert)
-
-function onKccConvert() {
-  if (props.count === 0) return
-  emit('kcc-convert')
-}
+const { kccConvertHandled, onKccConvert } = useKccSelectionAction(
+  () => props.count,
+  () => emit('kcc-convert'),
+)
 
 function onMoveToLibrary() {
   if (props.count === 0) return
@@ -666,10 +667,7 @@ watch(
                           <FolderInput :size="14" />
                           <span>{{ t('book.move.action') }}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem v-if="kccConvertHandled" data-testid="action-kcc-convert" @click="onKccConvert">
-                          <Wand2 :size="14" />
-                          <span>Convert with KCC</span>
-                        </DropdownMenuItem>
+                        <KccSelectionMenuItem v-if="kccConvertHandled" @select="onKccConvert" />
                       </template>
                       <template v-if="canMerge">
                         <DropdownMenuSeparator v-if="!canMoveToLibrary" />

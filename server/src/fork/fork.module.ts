@@ -6,7 +6,9 @@ import { KoreaderAuthFailureLimiter } from '../modules/koreader/koreader-auth-fa
 import { KoreaderAuthGuard } from '../modules/koreader/koreader-auth.guard';
 import { KoreaderModule } from '../modules/koreader/koreader.module';
 import { UserBookStatusModule } from '../modules/user-book-status/user-book-status.module';
+import { SeriesReleaseModule } from '../modules/series-release/series-release.module';
 import { UserModule } from '../modules/user/user.module';
+import { CalibreColumnsModule } from './calibre-columns/calibre-columns.module';
 import { CalibreRefsIndexerService } from './calibre-refs/calibre-refs-indexer.service';
 import { CalibreRefsRepository } from './calibre-refs/calibre-refs.repository';
 import { CalibreRefsService } from './calibre-refs/calibre-refs.service';
@@ -19,10 +21,20 @@ import { KoreaderForkController } from './koreader-fork.controller';
 
 /**
  * Everything specific to this fork. It lives outside upstream's modules so upstream merges never
- * touch it; app.module.ts only registers it.
+ * touch it; app.module.ts only registers it. Fork feature modules are imported here, not in app.module.ts.
  */
 @Module({
-  imports: [CommonModule, UserModule, KoreaderModule, BookModule, UserBookStatusModule, KccModule, MangabakaSyncModule],
+  imports: [
+    CommonModule,
+    UserModule,
+    KoreaderModule,
+    BookModule,
+    UserBookStatusModule,
+    KccModule,
+    MangabakaSyncModule,
+    CalibreColumnsModule,
+    SeriesReleaseModule,
+  ],
   controllers: [KoreaderForkController],
   providers: [
     forkSchemaProvider,

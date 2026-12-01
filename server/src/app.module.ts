@@ -83,7 +83,6 @@ import { AuditModule } from './modules/audit/audit.module';
 import { MigrationModule } from './modules/migration/migration.module';
 import { NotificationModule } from './modules/notification/notification.module';
 import { SeriesModule } from './modules/series/series.module';
-import { SeriesReleaseModule } from './modules/series-release/series-release.module';
 import { SeriesUnitBackfillModule } from './modules/series-unit-backfill/series-unit-backfill.module';
 import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { EntityManagerModule } from './modules/entity-manager/entity-manager.module';
@@ -97,7 +96,6 @@ import { HardcoverModule } from './modules/hardcover/hardcover.module';
 import { ReadwiseModule } from './modules/readwise/readwise.module';
 import { StorygraphModule } from './modules/storygraph/storygraph.module';
 import { CustomMetadataModule } from './modules/custom-metadata/custom-metadata.module';
-import { CalibreColumnsModule } from './fork/calibre-columns/calibre-columns.module';
 import { CustomIconModule } from './modules/custom-icon/custom-icon.module';
 import { AccountActivityModule } from './modules/account-activity/account-activity.module';
 import { SharedReadingInsightsModule } from './modules/shared-reading-insights/shared-reading-insights.module';
@@ -192,7 +190,6 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     MetadataPreferencesModule,
     MetadataHttpProviderModule,
     CustomMetadataModule,
-    CalibreColumnsModule,
     CustomIconModule,
     RecommendationModule,
     KoboModule,
@@ -222,7 +219,6 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     MigrationModule,
     NotificationModule,
     SeriesModule,
-    SeriesReleaseModule,
     SeriesUnitBackfillModule,
     TaxonomyModule,
     EntityManagerModule,

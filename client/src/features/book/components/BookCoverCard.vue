@@ -1,9 +1,12 @@
+<script lang="ts">
+// Fork imports: kept out of the import list below so upstream merges do not touch them.
+import SeriesReleaseCoverMarks from '@/features/series-releases/components/SeriesReleaseCoverMarks.vue'
+</script>
+
 <script setup lang="ts">
 import type { BookCard, BookFileRef, ConcreteBookMediaKind, CoverAspectRatio } from '@bookorbit/types'
 import { getBookMediaKind, getBookMediaProfile, isAudioFormat, READER_OPENABLE_FORMATS, READ_STATUSES } from '@bookorbit/types'
 import BookCardFormatBadges from './BookCardFormatBadges.vue'
-import SeriesReleaseBadge from '@/features/series-releases/components/SeriesReleaseBadge.vue'
-import SeriesReleaseFrame from '@/features/series-releases/components/SeriesReleaseFrame.vue'
 import BookCardHoverPanel, { type CardDockAction } from './BookCardHoverPanel.vue'
 import BookCardLabel from './BookCardLabel.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '../lib/book-formats'
@@ -538,11 +541,6 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
         <!-- Missing border overlay: mirror selected overlay pattern so border is never clipped/hidden -->
         <div v-if="isMissing" class="absolute inset-0 z-30 pointer-events-none rounded-sm ring-2 ring-inset ring-amber-500" />
 
-        <SeriesReleaseFrame
-          v-if="!isMissing"
-          :series-ids="[book.seriesId, ...(book.seriesMemberships ?? []).map((membership) => membership.seriesId)]"
-        />
-
         <BookCoverArtwork
           :src="coverSrc"
           :has-cover="book.hasCover"
@@ -621,11 +619,6 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                 <p>{{ t('book.editions.card.count', { count: editionCount }) }}</p>
               </TooltipContent>
             </Tooltip>
-
-            <SeriesReleaseBadge
-              :series-ids="[book.seriesId, ...(book.seriesMemberships ?? []).map((membership) => membership.seriesId)]"
-              variant="overlay"
-            />
           </div>
 
           <!-- Bottom-left overlay: rating -->
@@ -637,6 +630,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
             <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
           </div>
+
+          <SeriesReleaseCoverMarks :book="book" :fade-class="restFadeClass" />
 
           <!-- Bottom-right overlay: the format badge, in the style the user chose; it places itself -->
           <div

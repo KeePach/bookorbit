@@ -1,3 +1,9 @@
+<script lang="ts">
+// Fork imports: kept out of the import list below so upstream merges do not touch them.
+import SeriesReleaseBadge from '@/features/series-releases/components/SeriesReleaseBadge.vue'
+import SeriesReleaseFrame from '@/features/series-releases/components/SeriesReleaseFrame.vue'
+</script>
+
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
@@ -10,8 +16,6 @@ import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import ActivateLink from '@/components/ActivateLink.vue'
 import SeriesVolumeTrack from './SeriesVolumeTrack.vue'
 import SeriesLibraryChip from './SeriesLibraryChip.vue'
-import SeriesReleaseBadge from '@/features/series-releases/components/SeriesReleaseBadge.vue'
-import SeriesReleaseFrame from '@/features/series-releases/components/SeriesReleaseFrame.vue'
 import { chapterGapTotal, seriesAuthorLine, seriesExtraAuthorCount, seriesRowFacts, seriesCoverSlots } from '../lib/series-summary'
 import { STACK_MAX_VISIBLE, coverStackLayout, orderForStack } from '../lib/cover-stack-layout'
 import { chapterCountLabel, gapListPreview, seriesGapTokens, seriesUnitCountsLabel, volumeNumberToken } from '../lib/series-unit-label'
