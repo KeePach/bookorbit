@@ -17,8 +17,8 @@ local function log(level, ...)
 end
 
 local function gettext(text)
-    local ok, _ = pcall(require, "gettext")
-    return ok and type(_) == "function" and _(text) or text
+    local ok, translate = pcall(require, "gettext")
+    return ok and type(translate) == "function" and translate(text) or text
 end
 
 local function show(widget)

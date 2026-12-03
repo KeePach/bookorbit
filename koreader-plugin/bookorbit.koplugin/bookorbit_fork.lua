@@ -7,7 +7,9 @@ and leaves that part of the plugin exactly as upstream wrote it. install() never
 
   matchCheck      relinks books whose file changed (bookorbit_fork_link)
   requestSweep    after a Sync now started by the user, updates books over Wi-Fi
-  addToMainMenu   adds BookOrbit > Fanfic updates
+  addToMainMenu   adds BookOrbit > Fanfic updates and BookOrbit > Folders to ignore
+  getDocumentDigest, init, ReadHistory.addItem, statistics' ReaderReady
+                  keep books in ignored folders away from BookOrbit (bookorbit_fork_ignore)
 ]]
 local Fork = { installed = false }
 
@@ -59,32 +61,43 @@ end
 
 local function wrapMainMenu(BookOrbit)
     if type(BookOrbit.addToMainMenu) ~= "function" then
-        warn("BookOrbit fork: BookOrbit.addToMainMenu not found, Fanfic updates menu disabled")
+        warn("BookOrbit fork: BookOrbit.addToMainMenu not found, fork menus disabled")
         return
     end
     local original = BookOrbit.addToMainMenu
     BookOrbit.addToMainMenu = function(self, menu_items)
         local result = original(self, menu_items)
-        local ok, err = pcall(function()
-            if type(self.isLoggedIn) == "function" and not self:isLoggedIn() then return end
-            local entry = require("bookorbit_fork_updates_ui").menuItem(self)
+        local function add(entry, fallback_key)
             local bookorbit = menu_items.bookorbit
             if type(bookorbit) == "table" and type(bookorbit.sub_item_table) == "table" then
                 table.insert(bookorbit.sub_item_table, entry)
             else
                 entry.sorting_hint = "tools"
-                menu_items.bookorbit_fork_updates = entry
+                menu_items[fallback_key] = entry
             end
+        end
+        local ok, err = pcall(function()
+            if type(self.isLoggedIn) == "function" and not self:isLoggedIn() then return end
+            add(require("bookorbit_fork_updates_ui").menuItem(self), "bookorbit_fork_updates")
         end)
         if not ok then warn("BookOrbit fork: menu entry not added:", err) end
+        -- Ignoring works signed out too, so this entry is always there.
+        ok, err = pcall(function()
+            add(require("bookorbit_fork_ignore_ui").menuItem(self), "bookorbit_fork_ignore")
+        end)
+        if not ok then warn("BookOrbit fork: Folders to ignore menu entry not added:", err) end
         return result
     end
+end
+
+local function installIgnore(BookOrbit)
+    require("bookorbit_fork_ignore").install(BookOrbit)
 end
 
 function Fork.install(BookOrbit)
     if Fork.installed then return end
     Fork.installed = true
-    for _, step in ipairs({ wrapMatchCheck, wrapRequestSweep, wrapMainMenu }) do
+    for _, step in ipairs({ wrapMatchCheck, wrapRequestSweep, wrapMainMenu, installIgnore }) do
         local ok, err = pcall(step, BookOrbit)
         if not ok then warn("BookOrbit fork: install step failed:", err) end
     end

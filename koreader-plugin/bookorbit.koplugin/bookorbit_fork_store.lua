@@ -5,6 +5,9 @@ Fork: this fork's own settings file, one section per BookOrbit server and user.
   update_libraries   ids of the libraries whose books are kept up to date over Wi-Fi
   library_names      id -> name, for showing the choice without a request
 
+The ignored folders (bookorbit_fork_ignore) belong to the device, not to an account, and live in
+their own file, IGNORE_FILE, so a long sync that saves this file never writes over a change to them.
+
 Upstream's sync state is only ever read, never written, from here.
 ]]
 local DataStorage = require("datastorage")
@@ -14,6 +17,7 @@ local lfs = require("libs/libkoreader-lfs")
 local Store = {}
 
 Store.FILE = "bookorbit_fork_state.lua"
+Store.IGNORE_FILE = "bookorbit_fork_ignore.lua"
 
 local function settingsDir()
     return DataStorage:getSettingsDir()
@@ -68,6 +72,22 @@ function Store.open(client)
     end
     if seeded then handle.save() end
     return handle
+end
+
+local function openIgnoreFile()
+    return LuaSettings:open(settingsDir() .. "/" .. Store.IGNORE_FILE)
+end
+
+--- The ignored folders, as saved (already normalized, no trailing slash).
+function Store.readIgnoredFolders()
+    local folders = openIgnoreFile():readSetting("folders")
+    return type(folders) == "table" and folders or {}
+end
+
+function Store.saveIgnoredFolders(folders)
+    local settings = openIgnoreFile()
+    settings:saveSetting("folders", folders)
+    settings:flush()
 end
 
 return Store

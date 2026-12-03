@@ -26,6 +26,15 @@ package.loaded["bookorbit_fork_updates_ui"] = {
     menuItem = function() return menu_entry end,
 }
 
+local ignore_installs = {}
+package.loaded["bookorbit_fork_ignore"] = {
+    install = function(BookOrbit) table.insert(ignore_installs, BookOrbit) end,
+}
+local ignore_entry = { text = "Folders to ignore" }
+package.loaded["bookorbit_fork_ignore_ui"] = {
+    menuItem = function() return ignore_entry end,
+}
+
 package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 
 local function freshFork(api)
@@ -62,6 +71,8 @@ local body = api.matchCheck(client, { "h" }, { h = {} })
 assert(#calls == 1 and calls[1].original == upstream and calls[1].client == client, "the wrapper hands the upstream function to the fork")
 assert(body.hashes[1] == "h", "the upstream result comes back")
 
+assert(#ignore_installs == 1 and ignore_installs[1] == BookOrbit, "the ignored folders hooks are installed on the plugin class")
+
 local wrapped = api.matchCheck
 Fork.install(BookOrbit)
 assert(api.matchCheck == wrapped, "a second install does not wrap twice")
@@ -85,11 +96,19 @@ assert(#scheduled == 1, "a failed sync does not check for updates")
 plugin:requestSweep(false, "auto", nil)
 assert(sweeps[#sweeps].opts == nil, "an automatic sync is passed through untouched")
 
--- The menu entry goes into BookOrbit's own menu.
+-- The menu entries go into BookOrbit's own menu.
 local menu_items = {}
 plugin:addToMainMenu(menu_items)
 local sub = menu_items.bookorbit.sub_item_table
-assert(sub[#sub] == menu_entry, "Fanfic updates is added under BookOrbit")
+assert(sub[#sub - 1] == menu_entry, "Fanfic updates is added under BookOrbit")
+assert(sub[#sub] == ignore_entry, "Folders to ignore is added under BookOrbit")
+
+-- Signed out, only Folders to ignore is there: ignoring needs no account.
+local signed_out = setmetatable({ isLoggedIn = function() return false end }, { __index = BookOrbit })
+menu_items = {}
+signed_out:addToMainMenu(menu_items)
+sub = menu_items.bookorbit.sub_item_table
+assert(#sub == 2 and sub[2] == ignore_entry, "signed out, Folders to ignore is still added")
 
 -- Missing upstream functions are logged and skipped, never raised.
 local bare = {}
