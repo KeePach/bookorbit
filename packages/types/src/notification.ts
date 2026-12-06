@@ -40,6 +40,10 @@ export const NotificationType = {
   SeriesReleaseCheckDue: "series_release_check_due",
   StoryGuideReady: "story_guide_ready",
   StoryGuideFailed: "story_guide_failed",
+  /** What came of story guide files somebody imported; `meta` holds `{ total, attached, choose, waiting, refused, arrived }`. */
+  StoryGuidesImported: "story_guides_imported",
+  /** The same, when something is left to decide. */
+  StoryGuidesImportedNeedsReview: "story_guides_imported_needs_review",
   BulkRunCompleted: "bulk_run_completed",
   BulkRunCompletedWithErrors: "bulk_run_completed_with_errors",
   BulkRunFailed: "bulk_run_failed",
@@ -131,6 +135,8 @@ export const NOTIFICATION_TYPE_META: Record<NotificationType, NotificationTypeMe
   [NotificationType.SeriesReleaseCheckDue]: { category: "seriesReleases", severity: "warning" },
   [NotificationType.StoryGuideReady]: { category: "storyGuides", severity: "success" },
   [NotificationType.StoryGuideFailed]: { category: "storyGuides", severity: "error" },
+  [NotificationType.StoryGuidesImported]: { category: "storyGuides", severity: "success" },
+  [NotificationType.StoryGuidesImportedNeedsReview]: { category: "storyGuides", severity: "warning" },
   [NotificationType.BulkRunCompleted]: { category: "bulkActions", severity: "success" },
   [NotificationType.BulkRunCompletedWithErrors]: { category: "bulkActions", severity: "warning" },
   [NotificationType.BulkRunFailed]: { category: "bulkActions", severity: "error" },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
+import { useBookGenerationSelection } from '@/features/book-generation/composables/useBookGeneration'
 import SelectionActionBar from '@/components/SelectionActionBar.vue'
 import BookQuickView from '@/features/book/components/BookQuickView.vue'
 import BulkEditMetadataDialog from '@/features/book/components/BulkEditMetadataDialog.vue'
@@ -11,7 +12,9 @@ import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
 import { useKccConvertDialog } from '@/features/fork-kcc/composables/useKccConvertDialog'
 import type { BookListPage } from '@/features/book/composables/useBookListPage'
 
+const BookGenerationDialog = defineAsyncComponent(() => import('@/features/book-generation/components/BookGenerationDialog.vue'))
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
+const StoryGuideBulkExportDialog = defineAsyncComponent(() => import('@/features/story-guide/components/sharing/StoryGuideBulkExportDialog.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
 
 /** The selection bar and every sheet and dialog a book listing opens from it or from a book's menu. */
@@ -20,6 +23,8 @@ const props = defineProps<{
   /** Offers "Remove from collection" in the selection bar. */
   inCollection?: boolean
 }>()
+
+const generation = useBookGenerationSelection(() => props.page.selectedIds)
 
 const emit = defineEmits<{ removeFromCollection: [] }>()
 
@@ -43,8 +48,11 @@ function handleKccConvert() {
   />
 
   <SelectionActionBar
+    allow-generation
+    @open-generation="generation.open"
     :read-only-selection="page.readOnlySelection"
     :metadata-editable="page.canEditSelectionMetadata"
+    :can-delete="page.canDeleteSelection"
     :visible="page.selectionMode"
     :count="page.selectedCount"
     :in-flight="page.inFlight"
@@ -56,6 +64,7 @@ function handleKccConvert() {
     @send="page.openSendBook"
     @download="page.handleDownloadFiles"
     @export-metadata="page.openMetadataExport"
+    @export-story-guides="page.openStoryGuideExport"
     @add-to-collection="page.openAddToCollection"
     @remove-from-collection="handleRemoveFromCollection"
     @edit="page.handleEditSelected"
@@ -77,6 +86,8 @@ function handleKccConvert() {
     @hide-in-flight="page.hideInFlight"
   />
 
+  <BookGenerationDialog v-if="generation.selection.value" :selection="generation.selection.value" @close="generation.close" />
+
   <MetadataExportDialog
     :open="page.metadataExportOpen"
     :view-type="page.viewType"
@@ -87,6 +98,13 @@ function handleKccConvert() {
     :visible-columns="page.visibleExportColumns"
     default-scope="selected"
     @update:open="page.setMetadataExportOpen"
+  />
+
+  <StoryGuideBulkExportDialog
+    v-if="page.storyGuideExportOpen"
+    open
+    :selection="{ bookIds: [...page.selectedIds] }"
+    @close="page.closeStoryGuideExport"
   />
 
   <AddToCollectionSheet
