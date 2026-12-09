@@ -215,7 +215,7 @@ function UI.run(plugin, opts)
         return
     end
     local measure = Updates.measure(open_item.path, temp)
-    if measure.oldText and measure.newText and measure.newText <= measure.oldText then
+    if Updates.addsChapters(measure) == false then
         Updates.deps.remove(temp)
         log("info", "BookOrbit fork: open book has no new chapters, left for a later sync:", open_item.path)
         finish(nil)

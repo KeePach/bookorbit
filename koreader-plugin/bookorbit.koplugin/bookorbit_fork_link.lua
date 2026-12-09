@@ -109,16 +109,25 @@ function Link.enrich(client, hashes, candidates)
     return filled
 end
 
--- A new file at a path the fork knows, with more chapter text than the one recorded there, is an
+-- A new file at a path the fork knows, with more chapters than the one recorded there, is an
 -- update that arrived outside the fork (Calibre over USB). It is recorded as pending and applied
 -- once the sync is over (bookorbit_fork_updates_ui): applied now, the sync's own status step would
--- put BookOrbit's "finished" back. A metadata-only resend keeps the same text and is left alone.
-local function noteDeviceChange(account, path, known, new_text, new_hash, book_id)
-    if type(known) ~= "table" or known.hash == new_hash then return end
+-- put BookOrbit's "finished" back. A metadata-only resend, an Embed metadata or a polish keeps the
+-- same chapters and is left alone. Chapters are counted as files; a record from before that was
+-- counted has only the chapter text, which decides then.
+local function noteDeviceChange(account, path, known, new_measure, new_hash, book_id)
+    if type(known) ~= "table" or known.hash == new_hash or type(new_measure) ~= "table" then return end
     local old_text = tonumber(known.textSize)
-    if not old_text or old_text <= 0 or not new_text or new_text <= old_text then return end
+    if not old_text or old_text <= 0 or not new_measure.text then return end
+    local old_chapters = tonumber(known.chapters)
+    if old_chapters and old_chapters <= 0 then old_chapters = nil end
+    local new_chapters = old_chapters and new_measure.chapters or nil
+    local adds
+    if old_chapters and new_chapters then adds = new_chapters > old_chapters else adds = new_measure.text > old_text end
+    if not adds then return end
     account.pending_reopen = account.pending_reopen or {}
-    account.pending_reopen[path] = { oldText = old_text, newText = new_text, hash = new_hash, bookId = book_id }
+    account.pending_reopen[path] = { oldText = old_text, newText = new_measure.text, oldChapters = old_chapters,
+        newChapters = new_chapters, hash = new_hash, bookId = book_id }
     log("info", "BookOrbit fork: new chapters arrived on the device:", path)
 end
 
@@ -137,10 +146,11 @@ function Link.learn(client, hashes, candidates, body)
             local known = account.paths[path]
             local moved = type(known) ~= "table" or known.hash ~= match.hash or known.bookFileId ~= match.bookFileId
             if moved or known.textSize == nil then
-                local text_ok, new_text = pcall(Epub.textSize, path)
-                new_text = text_ok and new_text or nil
-                if moved then noteDeviceChange(account, path, known, new_text, match.hash, match.bookId) end
-                account.paths[path] = { bookFileId = match.bookFileId, bookId = match.bookId, hash = match.hash, textSize = new_text or 0 }
+                local measure_ok, measured = pcall(Epub.measure, path)
+                measured = measure_ok and type(measured) == "table" and measured or nil
+                if moved then noteDeviceChange(account, path, known, measured, match.hash, match.bookId) end
+                account.paths[path] = { bookFileId = match.bookFileId, bookId = match.bookId, hash = match.hash,
+                    textSize = measured and measured.text or 0, chapters = measured and measured.chapters or nil }
                 changed = true
             end
         end

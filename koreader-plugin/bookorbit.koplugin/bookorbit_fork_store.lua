@@ -1,7 +1,7 @@
 --[[--
 Fork: this fork's own settings file, one section per BookOrbit server and user.
 
-  paths              device path -> { bookFileId, bookId, hash } of the book last matched there
+  paths              device path -> { bookFileId, bookId, hash, textSize, chapters } of the book last matched there
   update_libraries   ids of the libraries whose books are kept up to date over Wi-Fi
   library_names      id -> name, for showing the choice without a request
 

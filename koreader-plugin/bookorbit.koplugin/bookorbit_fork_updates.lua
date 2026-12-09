@@ -147,12 +147,39 @@ local function swap(path, temp)
     return true
 end
 
+--- Whether `measure` adds chapters: by the number of chapter files when both copies have one (a
+--- polished or re-embedded copy rewrites them without adding any, and a FanFicFare update after a
+--- polish can even hold less text), else by the chapter text. nil when neither was measured.
+function Updates.addsChapters(measure)
+    if type(measure) ~= "table" then return nil end
+    if measure.oldChapters and measure.newChapters then return measure.newChapters > measure.oldChapters end
+    if measure.oldText and measure.newText then return measure.newText > measure.oldText end
+    return nil
+end
+
+--- How far through the new copy the old position sits: the same chapters are the same place, new
+--- ones push it back by the change in text, or by the change in chapters when the text shrank.
+function Updates.ratioOf(measure)
+    local old_text, new_text = measure.oldText, measure.newText
+    local old_chapters, new_chapters = measure.oldChapters, measure.newChapters
+    if old_chapters and new_chapters and old_chapters > 0 and new_chapters > 0 then
+        if new_chapters == old_chapters then return 1 end
+        if new_chapters > old_chapters and not (old_text and new_text and new_text > old_text) then
+            return old_chapters / new_chapters
+        end
+    end
+    if old_text and new_text and new_text > 0 then return old_text / new_text end
+    return nil
+end
+
 -- Whether the incoming copy holds chapters the current one lacks. FanFicFare adds chapters, so the
--- incoming copy has more chapter text; the first swap of a Calibre copy, or a copy already finished
--- over USB, has the same. Without zips to measure, BookOrbit's change date is compared with the day
--- the status was set (`summary.modified`), and without those dates nothing is assumed.
-function Updates.hasNewContent(old_text, new_text, summary, content_mtime_ms)
-    if old_text and new_text then return new_text > old_text end
+-- incoming copy has more chapter files; the first swap of a Calibre copy, a polished one, or a copy
+-- already finished over USB, has the same. Without zips to measure, BookOrbit's change date is
+-- compared with the day the status was set (`summary.modified`), and without those dates nothing is
+-- assumed.
+function Updates.hasNewContent(old_text, new_text, summary, content_mtime_ms, old_chapters, new_chapters)
+    local adds = Updates.addsChapters({ oldText = old_text, newText = new_text, oldChapters = old_chapters, newChapters = new_chapters })
+    if adds ~= nil then return adds end
     local finished_on = type(summary.modified) == "string" and summary.modified:match("^(%d%d%d%d%-%d%d%-%d%d)") or nil
     local changed_ms = tonumber(content_mtime_ms)
     if not finished_on or not changed_ms then return false end
@@ -165,14 +192,13 @@ end
 -- close. File sizes are only the fallback, since images and fonts swamp them.
 function Updates.measure(old_path, new_path, old_size, new_size)
     local Epub = require("bookorbit_fork_epub")
-    local old_text, new_text = Epub.textSize(old_path), Epub.textSize(new_path)
-    local ratio
-    if old_text and new_text then
-        ratio = old_text / new_text
-    elseif old_size and old_size > 0 and new_size and new_size > 0 then
-        ratio = old_size / new_size
+    local old, new = Epub.measure(old_path) or {}, Epub.measure(new_path) or {}
+    local measure = { oldText = old.text, newText = new.text, oldChapters = old.chapters, newChapters = new.chapters }
+    measure.ratio = Updates.ratioOf(measure)
+    if not measure.ratio and old_size and old_size > 0 and new_size and new_size > 0 then
+        measure.ratio = old_size / new_size
     end
-    return { oldText = old_text, newText = new_text, ratio = ratio }
+    return measure
 end
 
 --- Brings KOReader's sidecar for the book at `path` in line with a new copy of its file.
@@ -190,7 +216,7 @@ function Updates.applyToSidecar(path, change)
     local new_percent
     if summary.status == "complete" then
         local measure = change.measure or {}
-        if Updates.hasNewContent(measure.oldText, measure.newText, summary, change.contentMtimeMs) then
+        if Updates.hasNewContent(measure.oldText, measure.newText, summary, change.contentMtimeMs, measure.oldChapters, measure.newChapters) then
             summary.status = "reading"
             summary.modified = os.date("%Y-%m-%d")
             settings:saveSetting("summary", summary)
@@ -255,13 +281,19 @@ end
 -- The status and percentage in the sidecar belong to the copy KOReader last opened. A copy Calibre
 -- sent over USB that was never opened is not that copy: it may already hold the new chapters, so
 -- measuring against it finds nothing new. The chapter text the fork recorded for the path stands in
--- for the copy that was read, unless KOReader has opened the copy on disk since.
-function Updates.withReadBaseline(measure, known_text, disk_hash, opened_hash)
+-- for the copy that was read, unless KOReader has opened the copy on disk since. So does its number
+-- of chapters, when it was recorded (since the chapter count fix); without it, the text decides.
+function Updates.withReadBaseline(measure, known_text, disk_hash, opened_hash, known_chapters)
     local baseline = tonumber(known_text)
     if not baseline or baseline <= 0 or not measure.newText or measure.newText <= 0 then return measure end
     if opened_hash and opened_hash == disk_hash then return measure end
-    if baseline == measure.oldText then return measure end
-    return { oldText = baseline, newText = measure.newText, ratio = baseline / measure.newText, diskText = measure.oldText }
+    local chapters = tonumber(known_chapters)
+    if chapters and chapters <= 0 then chapters = nil end
+    if baseline == measure.oldText and (chapters == nil or chapters == measure.oldChapters) then return measure end
+    local read = { oldText = baseline, newText = measure.newText, oldChapters = chapters, newChapters = measure.newChapters,
+        diskText = measure.oldText }
+    read.ratio = Updates.ratioOf(read)
+    return read
 end
 
 --- Swaps the downloaded copy in and brings every record of the book up to date.
@@ -274,7 +306,7 @@ function Updates.install(account, item, temp)
     if not measure_ok then measure = {} end
     local known = account.paths[item.path]
     measure = Updates.withReadBaseline(measure, type(known) == "table" and known.textSize or nil,
-        item.oldHash, sidecarChecksum(item.path))
+        item.oldHash, sidecarChecksum(item.path), type(known) == "table" and known.chapters or nil)
     if measure.diskText then
         log("info", "BookOrbit fork: file changed on the device without being opened, compared with the copy read:", item.path)
     end
@@ -297,7 +329,8 @@ function Updates.install(account, item, temp)
     Updates.moveFanficBaseline(item.path)
     tellUpstreamState(item)
 
-    account.paths[item.path] = { bookFileId = item.bookFileId, bookId = item.bookId, hash = item.newHash, textSize = measure.newText or 0 }
+    account.paths[item.path] = { bookFileId = item.bookFileId, bookId = item.bookId, hash = item.newHash, textSize = measure.newText or 0,
+        chapters = measure.newChapters }
     result.bookId = item.bookId
     result.hash = item.newHash
     return result
@@ -312,8 +345,11 @@ function Updates.applyPendingDeviceChanges(account, open_path)
         if path ~= open_path then
             account.pending_reopen[path] = nil
             if exists(path) and type(pending) == "table" then
+                local measure = { oldText = pending.oldText, newText = pending.newText,
+                    oldChapters = pending.oldChapters, newChapters = pending.newChapters }
+                measure.ratio = Updates.ratioOf(measure)
                 local ok, result = pcall(Updates.applyToSidecar, path, {
-                    measure = { oldText = pending.oldText, newText = pending.newText, ratio = pending.oldText / pending.newText },
+                    measure = measure,
                     newHash = pending.hash,
                     scaleInProgress = false,
                 })

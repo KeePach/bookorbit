@@ -1402,6 +1402,7 @@ function BookOrbitSweep.run(opts)
         progressNext = stepProgressNext,
         done = stepDone,
     }
+    local fork_ok, Unopened = pcall(require, "bookorbit_fork_unopened") if fork_ok then Unopened.attach(ctx, { step = step, chunk = chunk, forEachChunk = forEachChunk, setProgress = setProgress, nowMs = nowMs }) end
     active_ctx = ctx
 
     setProgress(ctx, ctx.full_recheck
