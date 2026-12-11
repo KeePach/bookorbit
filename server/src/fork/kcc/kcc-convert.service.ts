@@ -216,7 +216,8 @@ export class KccConvertService implements OnModuleInit {
     // seeing a job twice is harmless.
     const after = since ? new Date(since.getTime() - 1000).toISOString() : null;
     const jobs = [...this.jobs.values()]
-      .filter((job) => job.userId === user.id && job.mode !== 'download' && (after === null || job.updatedAt > after))
+      // A device's conversions too (marked forDevice), so the web shows them while they run.
+      .filter((job) => job.userId === user.id && (after === null || job.updatedAt > after))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((job) => this.toDto(job));
     return { jobs, serverTime, bootId: this.bootId };
@@ -549,6 +550,7 @@ export class KccConvertService implements OnModuleInit {
       createdAt: job.createdAt,
       finishedAt: job.finishedAt,
       updatedAt: job.updatedAt,
+      ...(job.mode === 'download' ? { forDevice: true, sentToDevice: job.state === 'done' && !job.downloadPath } : {}),
     };
   }
 }

@@ -5,7 +5,7 @@ import type { kccApi } from './kcc-api'
 const api = vi.hoisted(() => ({ jobs: vi.fn<typeof kccApi.jobs>() }))
 vi.mock('./kcc-api', () => ({ kccApi: api }))
 
-import { dismissKccProgress, kccSession, resetKccJobTracker, trackKccJobs } from './kcc-job-tracker'
+import { dismissKccProgress, kccSession, resetKccJobTracker, resumeKccJobs, trackKccJobs } from './kcc-job-tracker'
 
 function list(jobs: KccConvertJob[], serverTime = '2026-11-26T00:00:10.000Z', bootId = 'b1') {
   return { jobs, serverTime, bootId }
@@ -90,5 +90,44 @@ describe('kcc job tracker', () => {
     await vi.advanceTimersByTimeAsync(3000)
     expect(kccSession.value.jobs[0]).toMatchObject({ state: 'failed', error: expect.stringContaining('restarted') })
     expect(kccSession.value.remaining).toBe(0)
+  })
+
+  it("shows a KOReader device's conversion started while the page was open, and follows it", async () => {
+    api.jobs.mockResolvedValueOnce(list([], 'T0'))
+    await resumeKccJobs()
+    expect(kccSession.value.visible).toBe(false)
+
+    // nothing new: one small look every 15 s, nothing shown
+    api.jobs.mockResolvedValueOnce(list([], 'T1'))
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(api.jobs).toHaveBeenLastCalledWith('T0')
+    expect(kccSession.value.visible).toBe(false)
+
+    // OrbitShelf started one: shown, then followed every 3 s until it's done
+    api.jobs.mockResolvedValueOnce(list([job('k', 'running', { forDevice: true })], 'T2'))
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(kccSession.value).toMatchObject({ visible: true, remaining: 1 })
+    expect(kccSession.value.current).toMatchObject({ id: 'k', forDevice: true })
+
+    api.jobs.mockResolvedValueOnce(list([job('k', 'done', { forDevice: true })], 'T3'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(api.jobs).toHaveBeenLastCalledWith('T2')
+    expect(kccSession.value).toMatchObject({ remaining: 0, done: 1 })
+  })
+
+  it('counts a conversion started elsewhere while a batch is followed', async () => {
+    trackKccJobs([job('a', 'running')])
+    api.jobs.mockResolvedValueOnce(list([job('a', 'running'), job('k', 'queued', { forDevice: true })], 'T1'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(kccSession.value).toMatchObject({ total: 2, remaining: 2 })
+  })
+
+  it('does not look while the page is hidden', async () => {
+    api.jobs.mockResolvedValueOnce(list([], 'T0'))
+    await resumeKccJobs()
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await vi.advanceTimersByTimeAsync(45000)
+    expect(api.jobs).toHaveBeenCalledTimes(1)
+    hidden.mockRestore()
   })
 })

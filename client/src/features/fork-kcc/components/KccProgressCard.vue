@@ -16,7 +16,12 @@ const metadataCardShown = computed(() => {
   return status.queued + status.processing + status.failed > 0
 })
 const running = computed(() => session.value.remaining > 0)
-const title = computed(() => (running.value ? 'Converting with KCC' : 'KCC conversion finished'))
+/** Every conversion in the card was asked for by a KOReader device (OrbitShelf). */
+const allForDevice = computed(() => session.value.jobs.length > 0 && session.value.jobs.every((job) => job.forDevice))
+const title = computed(() => {
+  if (running.value) return allForDevice.value ? 'Converting for KOReader' : 'Converting with KCC'
+  return allForDevice.value ? 'Converted for KOReader' : 'KCC conversion finished'
+})
 const subtitle = computed(() => {
   const { remaining, done, failed, total } = session.value
   if (remaining > 0) return total > 1 ? `${done + failed} of ${total} done` : 'This can take a few minutes'
@@ -25,9 +30,13 @@ const subtitle = computed(() => {
   return parts.join(', ')
 })
 const detail = computed(() => {
-  if (session.value.current) return session.value.current.title
+  const current = session.value.current
+  if (current) return current.forDevice && !allForDevice.value ? `${current.title} · for KOReader` : current.title
   const last = session.value.jobs.at(-1)
-  if (!running.value && session.value.total === 1 && last?.state === 'done') return `${last.outputName} is ready`
+  if (!running.value && session.value.total === 1 && last?.state === 'done') {
+    if (last.forDevice) return last.sentToDevice ? `${last.title} · sent to KOReader` : `${last.title} · KOReader is downloading it`
+    return `${last.outputName} is ready`
+  }
   return ' '
 })
 const progressPercent = computed(() => {
@@ -82,7 +91,12 @@ onMounted(() => {
           <span v-else class="mt-1 size-2.5 shrink-0 rounded-full border border-muted-foreground/50" aria-hidden="true" />
           <div class="min-w-0 flex-1">
             <router-link :to="`/book/${job.bookId}`" class="block truncate text-foreground hover:underline">{{ job.title }}</router-link>
-            <span v-if="job.state === 'done'" class="block truncate text-muted-foreground">{{ job.outputName }}</span>
+            <span v-if="job.forDevice" class="block text-muted-foreground">
+              {{
+                job.state === 'done' ? (job.sentToDevice ? 'Sent to KOReader' : 'KOReader is downloading it') : 'For KOReader, not into the library'
+              }}
+            </span>
+            <span v-else-if="job.state === 'done'" class="block truncate text-muted-foreground">{{ job.outputName }}</span>
             <span v-if="job.state === 'done' && job.warning" class="block text-warning">{{ job.warning }}</span>
             <span v-else-if="job.state === 'failed'" class="block text-destructive">{{ job.error }}</span>
             <span v-else-if="job.state === 'queued'" class="block text-muted-foreground">Waiting</span>

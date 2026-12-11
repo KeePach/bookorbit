@@ -127,6 +127,10 @@ export interface KccConvertJob {
   finishedAt: string | null;
   /** Last change of state; `GET jobs?since=` returns jobs changed after a time. */
   updatedAt: string;
+  /** A conversion a KOReader device asked for, just for its download (the library is not changed). */
+  forDevice?: boolean;
+  /** For a device's conversion: the device has downloaded the result (it is gone from the server). */
+  sentToDevice?: boolean;
 }
 
 export interface KccJobList {
@@ -139,7 +143,8 @@ export interface KccJobList {
 
 /**
  * A conversion a KOReader device asked for, just for its own download: the result is sent to the
- * device and then deleted; nothing in the library changes. Not listed with the web conversions.
+ * device and then deleted; nothing in the library changes. Listed with the web conversions (marked
+ * `forDevice`) so the web shows it running.
  */
 export interface KccDeviceJob {
   id: string;

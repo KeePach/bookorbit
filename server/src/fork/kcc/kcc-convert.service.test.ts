@@ -293,8 +293,9 @@ describe('KccConvertService', () => {
       const job = service.getDeviceJob(user, started.id);
       expect(job).toMatchObject({ state: 'done', ready: true, fileName: 'Saga #01.cbz', error: null });
       expect(job.sizeBytes).toBe((await stat(target)).size);
-      // not one of the web dialog's conversions
-      expect(service.listJobs(user).jobs).toEqual([]);
+      // listed for the web's progress card, marked as a device's; not the book's own conversion
+      expect(service.listJobs(user).jobs).toEqual([expect.objectContaining({ id: started.id, state: 'done', forDevice: true, sentToDevice: false })]);
+      expect(service.listJobs({ id: 6 } as RequestUser).jobs).toEqual([]);
       expect(service.latestJob(user, 9)).toBeNull();
       expect(() => service.getJob(user, started.id)).toThrow('Conversion not found');
       // the job folder is gone, the result waits
@@ -302,8 +303,12 @@ describe('KccConvertService', () => {
 
       await expect(service.openDownload(user, started.id)).resolves.toEqual({ path: target, fileName: 'Saga #01.cbz', sizeBytes: job.sizeBytes });
       await expect(service.openDownload({ id: 6 } as RequestUser, started.id)).rejects.toThrow();
+      const before = service.listJobs(user).serverTime;
+      await new Promise((resolve) => setTimeout(resolve, 5));
       await service.downloadSent(started.id);
       expect(await readdir(join(workDir, 'device-downloads'))).toEqual([]);
+      // the web hears that it was sent
+      expect(service.listJobs(user, new Date(before)).jobs).toEqual([expect.objectContaining({ id: started.id, sentToDevice: true })]);
       expect(service.getDeviceJob(user, started.id)).toMatchObject({ state: 'done', ready: false });
       await expect(service.openDownload(user, started.id)).rejects.toMatchObject({ response: { errorCode: 'KCC_NOT_READY' } });
     });

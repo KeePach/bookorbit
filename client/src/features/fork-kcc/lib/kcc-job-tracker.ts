@@ -3,6 +3,11 @@ import type { KccConvertJob } from '@bookorbit/types'
 import { kccApi } from './kcc-api'
 
 const POLL_MS = 3000
+/**
+ * With nothing followed, how often to look for conversions started elsewhere: a KOReader device's
+ * (OrbitShelf's Convert with KCC), or another tab's. Only while the page is visible.
+ */
+const WATCH_MS = 15000
 /** A finished session without failures leaves the corner by itself after this long. */
 const AUTO_HIDE_MS = 20000
 
@@ -21,6 +26,8 @@ let pollTimer: ReturnType<typeof setTimeout> | null = null
 let syncedAt: string | null = null
 let bootId: string | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
+let watchTimer: ReturnType<typeof setTimeout> | null = null
+let watching = false
 
 export function isKccJobRunning(job: KccConvertJob | undefined): boolean {
   return job?.state === 'queued' || job?.state === 'running'
@@ -79,6 +86,13 @@ async function poll(): Promise<void> {
     bootId = list.bootId
     syncedAt = list.serverTime
     for (const job of list.jobs) kccProgress.jobs.set(job.id, job)
+    // Started meanwhile somewhere else (a KOReader device, another tab): counted too.
+    for (const job of list.jobs) {
+      if (isKccJobRunning(job) && !kccProgress.session.includes(job.id)) {
+        kccProgress.session.push(job.id)
+        kccProgress.dismissed = false
+      }
+    }
   } catch {
     // Try again on the next round; the card keeps its last state meanwhile.
   }
@@ -99,12 +113,47 @@ export function trackKccJobs(jobs: KccConvertJob[]): void {
   if (kccSession.value.remaining > 0) schedulePoll()
 }
 
-/** After a reload, picks up the conversions still running on the server. */
+/** After a reload, picks up the conversions still running on the server, then watches for new ones. */
 export async function resumeKccJobs(): Promise<void> {
   const list = await kccApi.jobs()
   bootId = list.bootId
   syncedAt = list.serverTime
   trackKccJobs(list.jobs.filter((job) => isKccJobRunning(job)))
+  watchKccJobs()
+}
+
+function scheduleWatch(): void {
+  watchTimer = clearTimer(watchTimer)
+  watchTimer = setTimeout(() => void watch(), WATCH_MS)
+}
+
+async function watch(): Promise<void> {
+  watchTimer = null
+  const visible = typeof document === 'undefined' || document.visibilityState !== 'hidden'
+  // While a session is followed, its own rounds already see new conversions.
+  if (pollTimer === null && visible && kccSession.value.remaining === 0) {
+    try {
+      const list = await kccApi.jobs(syncedAt ?? undefined)
+      if (bootId !== null && list.bootId !== bootId) markForgotten()
+      bootId = list.bootId
+      syncedAt = list.serverTime
+      for (const job of list.jobs) kccProgress.jobs.set(job.id, job)
+      trackKccJobs(list.jobs.filter((job) => isKccJobRunning(job) && !kccProgress.session.includes(job.id)))
+    } catch {
+      // Looked again on the next round.
+    }
+  }
+  if (watching) scheduleWatch()
+}
+
+/**
+ * Keeps an eye out for conversions started elsewhere, a KOReader device's above all, so the corner
+ * card shows them too: one small request every 15 s while nothing is followed and the page is shown.
+ */
+export function watchKccJobs(): void {
+  if (watching) return
+  watching = true
+  scheduleWatch()
 }
 
 /** Hides the card. Running conversions go on, and starting another one shows it again. */
@@ -118,6 +167,8 @@ export function dismissKccProgress(): void {
 export function resetKccJobTracker(): void {
   pollTimer = clearTimer(pollTimer)
   hideTimer = clearTimer(hideTimer)
+  watchTimer = clearTimer(watchTimer)
+  watching = false
   syncedAt = null
   bootId = null
   kccProgress.jobs.clear()
