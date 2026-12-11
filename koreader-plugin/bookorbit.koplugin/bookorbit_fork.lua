@@ -6,7 +6,8 @@ upstream merges stay conflict free. When a function it expects is gone after a m
 and leaves that part of the plugin exactly as upstream wrote it. install() never raises.
 
   matchCheck      relinks books whose file changed (bookorbit_fork_link)
-  requestSweep    after a Sync now started by the user, updates books over Wi-Fi
+  requestSweep    after a Sync now started by the user, updates books over Wi-Fi and checks the list
+                  of books on this device against the files (bookorbit_fork_ondevice)
   addToMainMenu   adds BookOrbit > Fanfic updates and BookOrbit > Folders to ignore
   getDocumentDigest, init, ReadHistory.addItem, statistics' ReaderReady
                   keep books in ignored folders away from BookOrbit (bookorbit_fork_ignore)
@@ -53,6 +54,9 @@ local function wrapRequestSweep(BookOrbit)
         local on_done = wrapped.on_done
         wrapped.on_done = function(err)
             if on_done then pcall(on_done, err) end
+            -- the list of books on this device, checked against the files again (in the background)
+            local ok_d, d_err = pcall(function() require("bookorbit_fork_ondevice").refresh(self) end)
+            if not ok_d then warn("BookOrbit fork: on-device list check not started:", d_err) end
             if not err then runUpdates(self) end
         end
         return original(self, interactive, source, wrapped)

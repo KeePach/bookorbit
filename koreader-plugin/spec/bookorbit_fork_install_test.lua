@@ -26,6 +26,11 @@ package.loaded["bookorbit_fork_updates_ui"] = {
     menuItem = function() return menu_entry end,
 }
 
+local ondevice_checks = {}
+package.loaded["bookorbit_fork_ondevice"] = {
+    refresh = function(plugin) table.insert(ondevice_checks, plugin) end,
+}
+
 local ignore_installs = {}
 package.loaded["bookorbit_fork_ignore"] = {
     install = function(BookOrbit) table.insert(ignore_installs, BookOrbit) end,
@@ -88,13 +93,16 @@ assert(user_done[1] == "ok", "the caller's on_done still runs")
 assert(#scheduled == 1, "the update flow is scheduled after a successful sync")
 scheduled[1]()
 assert(runs[1] == plugin, "the update flow runs for the plugin that synced")
+assert(#ondevice_checks == 1 and ondevice_checks[1] == plugin, "the list of books on the device is checked after the sync")
 
 sweep.opts.on_done("network")
 assert(user_done[2] == "network", "errors still reach the caller")
 assert(#scheduled == 1, "a failed sync does not check for updates")
+assert(#ondevice_checks == 2, "the on-device check runs after a failed sync too (it needs no server)")
 
 plugin:requestSweep(false, "auto", nil)
 assert(sweeps[#sweeps].opts == nil, "an automatic sync is passed through untouched")
+assert(#ondevice_checks == 2, "an automatic sync does not run the check")
 
 -- The menu entries go into BookOrbit's own menu.
 local menu_items = {}
