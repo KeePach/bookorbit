@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ describe('KccConvertService', () => {
   const user = { id: 5 } as RequestUser;
   const repo = { findBookFile: vi.fn(), findPreset: vi.fn() };
   const client = { schema: vi.fn(), startJob: vi.fn(), getJob: vi.fn() };
-  const placement = { replace: vi.fn(), keep: vi.fn() };
+  const placement = { replace: vi.fn(), keep: vi.fn(), forDownload: vi.fn() };
   const bookService = { verifyBookAccess: vi.fn(), resolveSelectionToIds: vi.fn((dto: { bookIds: number[] }) => Promise.resolve(dto.bookIds)) };
   const fileWriteRepo = { loadPayload: vi.fn() };
   const fileRename = { performRename: vi.fn() };
@@ -85,6 +85,11 @@ describe('KccConvertService', () => {
     };
     placement.replace.mockImplementation(capture);
     placement.keep.mockImplementation((_user: RequestUser, ...rest: [KccBookFile, string, string]) => capture(...rest));
+    placement.forDownload.mockImplementation(async (_user: RequestUser, _file: KccBookFile, converted: string, hash: string, target: string) => {
+      placedContent = { comicInfo: await readComicInfoFromZip(converted) };
+      await rename(converted, target);
+      return { absolutePath: target, fileHash: hash };
+    });
     service = new KccConvertService(
       repo as never,
       client as never,
@@ -261,5 +266,78 @@ describe('KccConvertService', () => {
     expect(service.listJobs({ id: 6 } as RequestUser).jobs).toEqual([]);
     expect(service.listJobs(user).jobs.map((listed) => listed.id)).toEqual([job.id]);
     await finish();
+  });
+
+  describe('for a device download', () => {
+    beforeEach(() => {
+      client.getJob.mockImplementation(async () => {
+        const jobDir = (await readdir(workDir)).find((name) => name !== 'device-downloads') as string;
+        const [out] = await readdir(join(workDir, jobDir, 'out'));
+        return { state: 'done', outputs: [`${jobDir}/out/${out}`], log: '', exitCode: 0 };
+      });
+    });
+
+    it('converts with the preset, keeps the result for the device only, and deletes it once sent', async () => {
+      const started = await service.startForDownload(user, 9, 1);
+      expect(started).toMatchObject({ bookId: 9, title: 'Saga 1', state: 'queued', ready: false, fileName: null });
+      await finish();
+
+      const target = join(workDir, 'device-downloads', `${started.id}.cbz`);
+      expect(placement.forDownload).toHaveBeenCalledWith(user, file, expect.any(String), expect.stringMatching(/^[0-9a-f]{32}$/), target);
+      expect(placement.keep).not.toHaveBeenCalled();
+      expect(placement.replace).not.toHaveBeenCalled();
+      expect(fileRename.performRename).not.toHaveBeenCalled();
+      expect(placedContent?.comicInfo).toContain('<PageCount>3</PageCount>');
+      expect(client.startJob).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.arrayContaining(['--profile', 'KoLC']));
+
+      const job = service.getDeviceJob(user, started.id);
+      expect(job).toMatchObject({ state: 'done', ready: true, fileName: 'Saga #01.cbz', error: null });
+      expect(job.sizeBytes).toBe((await stat(target)).size);
+      // not one of the web dialog's conversions
+      expect(service.listJobs(user).jobs).toEqual([]);
+      expect(service.latestJob(user, 9)).toBeNull();
+      expect(() => service.getJob(user, started.id)).toThrow('Conversion not found');
+      // the job folder is gone, the result waits
+      expect(await readdir(workDir)).toEqual(['device-downloads']);
+
+      await expect(service.openDownload(user, started.id)).resolves.toEqual({ path: target, fileName: 'Saga #01.cbz', sizeBytes: job.sizeBytes });
+      await expect(service.openDownload({ id: 6 } as RequestUser, started.id)).rejects.toThrow();
+      await service.downloadSent(started.id);
+      expect(await readdir(join(workDir, 'device-downloads'))).toEqual([]);
+      expect(service.getDeviceJob(user, started.id)).toMatchObject({ state: 'done', ready: false });
+      await expect(service.openDownload(user, started.id)).rejects.toMatchObject({ response: { errorCode: 'KCC_NOT_READY' } });
+    });
+
+    it("uses KCC's defaults without a preset", async () => {
+      await service.startForDownload(user, 9);
+      await finish();
+      expect(repo.findPreset).not.toHaveBeenCalled();
+      expect(client.startJob).toHaveBeenCalledWith(expect.any(String), expect.any(String), ['--format', 'CBZ', '--batchsplit', '0', '--tempdir']);
+    });
+
+    it('refuses what it can not convert, a file KCC already made, and a book already converting', async () => {
+      file = { ...file, absolutePath: join(library, 'Novel.epub'), format: 'epub' };
+      await expect(service.startForDownload(user, 9)).rejects.toMatchObject({ response: { errorCode: 'KCC_UNSUPPORTED' } });
+
+      file = { ...file, absolutePath: join(library, 'Done.cbz'), format: 'cbz' };
+      await makeCbz(file.absolutePath, ['kcc-0001-kcc-x.jpg', 'kcc-0002-kcc-x.jpg']);
+      await expect(service.startForDownload(user, 9)).rejects.toMatchObject({ response: { errorCode: 'KCC_ALREADY_CONVERTED' } });
+
+      file = { ...file, absolutePath: join(library, 'Saga #01.cbr'), format: 'cbr' };
+      await service.startForDownload(user, 9);
+      await expect(service.startForDownload(user, 9)).rejects.toMatchObject({ response: { errorCode: 'KCC_JOB_RUNNING' } });
+      await finish();
+    });
+
+    it("does not show another user's conversion, and forgets results from before a restart", async () => {
+      const started = await service.startForDownload(user, 9);
+      expect(() => service.getDeviceJob({ id: 6 } as RequestUser, started.id)).toThrow('Conversion not found');
+      await finish();
+
+      await mkdir(join(workDir, 'device-downloads'), { recursive: true });
+      await writeFile(join(workDir, 'device-downloads', 'old.cbz'), 'x');
+      await service.onModuleInit();
+      expect(await readdir(workDir)).toEqual([]);
+    });
   });
 });

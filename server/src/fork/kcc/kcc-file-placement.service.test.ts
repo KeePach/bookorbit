@@ -121,4 +121,23 @@ describe('KccFilePlacementService', () => {
     await service.keep(user, file, converted, 'c'.repeat(32), 'job7', true);
     expect(await readFile(join(dir, 'Akira v01_kcc.cbz'), 'utf-8')).toBe('converted');
   });
+
+  it('moves a device-only conversion out of the library and links it for KOReader', async () => {
+    const file = bookFile('Akira v01.cbr', 'cbr');
+    await writeFile(file.absolutePath, 'original');
+    const target = join(dir, '..', `${dir.split('/').pop()}-device.cbz`);
+
+    try {
+      const placed = await service.forDownload(user, file, converted, 'd'.repeat(32), target);
+
+      expect(placed).toEqual({ absolutePath: target, fileHash: 'd'.repeat(32) });
+      expect(await readFile(target, 'utf-8')).toBe('converted');
+      expect(await readdir(dir)).toEqual(['Akira v01.cbr']);
+      expect(koreaderRepo.upsertBookHashLink).toHaveBeenCalledWith(7, 'd'.repeat(32), 11, { title: 'Akira', authors: null, lastOpen: null });
+      expect(koreaderRepo.clearUnmatchedBooks).toHaveBeenCalledWith(7, ['d'.repeat(32)], true);
+      expect(fileWriteRepo.recordHashHistory).not.toHaveBeenCalled();
+    } finally {
+      await rm(target, { force: true });
+    }
+  });
 });

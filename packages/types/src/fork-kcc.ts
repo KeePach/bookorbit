@@ -136,3 +136,26 @@ export interface KccJobList {
   /** Changes when BookOrbit restarts, which forgets every conversion. */
   bootId: string;
 }
+
+/**
+ * A conversion a KOReader device asked for, just for its own download: the result is sent to the
+ * device and then deleted; nothing in the library changes. Not listed with the web conversions.
+ */
+export interface KccDeviceJob {
+  id: string;
+  bookId: number;
+  title: string;
+  state: KccJobState;
+  error: string | null;
+  /** The name the device saves it under: the book's file name, as a CBZ. Set when done. */
+  fileName: string | null;
+  sizeBytes: number | null;
+  /** Done and still waiting on the server to be downloaded. */
+  ready: boolean;
+}
+
+export interface KccDevicePresets {
+  /** KCC is set up and answers. */
+  available: boolean;
+  presets: { id: number; name: string }[];
+}

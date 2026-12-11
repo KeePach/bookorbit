@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import {
   type KccConvertCheck,
   type KccConvertJob,
   type KccConvertRequest,
+  type KccDeviceJob,
   type KccJobList,
   type KccPagesInfo,
   type KccOptionValues,
@@ -51,15 +52,25 @@ const FINISHED_JOB_TTL_MS = 6 * 3600_000;
 export const MAX_BATCH_BOOKS = 3000;
 const COMIC_INFO_FIELDS = new Set<BookWritePayloadKey>(CBX_BOOK_FILE_WRITE_FIELDS as readonly BookWritePayloadKey[]);
 
-interface JobRecord extends KccConvertJob {
+/** Web conversions (Replace / Keep), or `download`: one a KOReader device asked for, just for its download. */
+type KccJobMode = KccConvertJob['mode'] | 'download';
+
+interface JobRecord extends Omit<KccConvertJob, 'mode'> {
   userId: number;
+  mode: KccJobMode;
+  /** download mode: the converted file, waiting under the work folder until the device fetches it. */
+  downloadPath?: string | null;
+  sizeBytes?: number | null;
 }
+
+/** Where download-mode results wait for their device, inside the KCC work folder. */
+export const KCC_DOWNLOADS_DIR = 'device-downloads';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Converts a book's file with KCC, writes BookOrbit's metadata into the result and puts it in place. */
 @Injectable()
-export class KccConvertService {
+export class KccConvertService implements OnModuleInit {
   private readonly logger = new Logger(KccConvertService.name);
   private readonly jobs = new Map<string, JobRecord>();
   /** New on every start: conversions live in memory, so a restart forgets them all. */
@@ -78,6 +89,15 @@ export class KccConvertService {
     private readonly pages: KccPagesService,
     @Inject(kccConfig.KEY) private readonly config: ConfigType<typeof kccConfig>,
   ) {}
+
+  /** Results left from before a restart belong to conversions BookOrbit no longer remembers. */
+  async onModuleInit(): Promise<void> {
+    await rm(this.downloadsDir(), { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  private downloadsDir(): string {
+    return join(this.config.workDir, KCC_DOWNLOADS_DIR);
+  }
 
   async check(user: RequestUser, bookId: number): Promise<KccConvertCheck> {
     const file = await this.loadFile(user, bookId);
@@ -182,7 +202,7 @@ export class KccConvertService {
 
   getJob(user: RequestUser, id: string): KccConvertJob {
     const job = this.jobs.get(id);
-    if (!job || job.userId !== user.id) throw new NotFoundException('Conversion not found');
+    if (!job || job.userId !== user.id || job.mode === 'download') throw new NotFoundException('Conversion not found');
     return this.toDto(job);
   }
 
@@ -196,7 +216,7 @@ export class KccConvertService {
     // seeing a job twice is harmless.
     const after = since ? new Date(since.getTime() - 1000).toISOString() : null;
     const jobs = [...this.jobs.values()]
-      .filter((job) => job.userId === user.id && (after === null || job.updatedAt > after))
+      .filter((job) => job.userId === user.id && job.mode !== 'download' && (after === null || job.updatedAt > after))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((job) => this.toDto(job));
     return { jobs, serverTime, bootId: this.bootId };
@@ -239,8 +259,100 @@ export class KccConvertService {
     return { jobs, skipped };
   }
 
+  /**
+   * For a KOReader device: converts the book's file with a preset (or KCC's defaults) only for that
+   * device's download. The library is not touched: the result waits in the work folder until the
+   * device fetches it (then it is deleted) or the job is forgotten. Its hash is linked to the book,
+   * as a Keep copy's is, so KOReader recognises the file.
+   */
+  async startForDownload(user: RequestUser, bookId: number, presetId?: number): Promise<KccDeviceJob> {
+    this.pruneJobs();
+    const file = await this.loadFile(user, bookId);
+    const check = await this.describe(file);
+    if (!check.format || !KCC_SOURCE_FORMATS.has(check.format)) {
+      throw new BadRequestException({
+        errorCode: 'KCC_UNSUPPORTED',
+        message: `KCC can't convert ${check.format ? check.format.toUpperCase() : 'this'} files here (CBZ, CBR, CB7 and PDF only)`,
+      });
+    }
+    if (check.alreadyConverted) {
+      throw new ConflictException({
+        errorCode: 'KCC_ALREADY_CONVERTED',
+        message: `${check.fileName} looks like it was already converted with KCC. Download it as it is.`,
+      });
+    }
+    if ([...this.jobs.values()].some((job) => job.bookId === bookId && (job.state === 'queued' || job.state === 'running'))) {
+      throw new ConflictException({ errorCode: 'KCC_JOB_RUNNING', message: 'This book is already being converted' });
+    }
+    const options = await this.resolveOptions(user, { mode: 'keep', presetId });
+    const schema = await this.client.schema();
+    const { args, ignored } = buildKccArgs(options, schema.groups);
+
+    const now = new Date().toISOString();
+    const job: JobRecord = {
+      id: randomUUID(),
+      userId: user.id,
+      bookId,
+      title: file.title ?? check.fileName,
+      mode: 'download',
+      state: 'queued',
+      error: null,
+      outputName: null,
+      warning: null,
+      ignoredOptions: ignored,
+      removedPages: 0,
+      createdAt: now,
+      finishedAt: null,
+      updatedAt: now,
+      downloadPath: null,
+      sizeBytes: null,
+    };
+    this.jobs.set(job.id, job);
+    this.queue = this.queue.then(() => this.run(user, job, args, true, []));
+    return this.toDeviceDto(job);
+  }
+
+  /** A device's conversion, as the device follows it. */
+  getDeviceJob(user: RequestUser, id: string): KccDeviceJob {
+    this.pruneJobs();
+    return this.toDeviceDto(this.deviceJob(user, id));
+  }
+
+  /** The finished result for the device to download. */
+  async openDownload(user: RequestUser, id: string): Promise<{ path: string; fileName: string; sizeBytes: number }> {
+    const job = this.deviceJob(user, id);
+    if (job.state !== 'done' || !job.downloadPath) {
+      throw new NotFoundException({ errorCode: 'KCC_NOT_READY', message: job.state === 'done' ? 'Already downloaded' : 'Not converted yet' });
+    }
+    const info = await stat(job.downloadPath).catch(() => null);
+    if (!info) {
+      job.downloadPath = null;
+      throw new NotFoundException({ errorCode: 'KCC_NOT_READY', message: 'The converted file is gone' });
+    }
+    return { path: job.downloadPath, fileName: job.outputName ?? basename(job.downloadPath), sizeBytes: info.size };
+  }
+
+  /** The device received the whole file: it is deleted from the server. */
+  async downloadSent(id: string): Promise<void> {
+    const job = this.jobs.get(id);
+    if (!job?.downloadPath) return;
+    const path = job.downloadPath;
+    job.downloadPath = null;
+    job.updatedAt = new Date().toISOString();
+    await rm(path, { force: true }).catch(() => undefined);
+    this.logger.log(`[fork.kcc.device] [end] jobId=${job.id} bookId=${job.bookId} - sent to the device and deleted`);
+  }
+
+  private deviceJob(user: RequestUser, id: string): JobRecord {
+    const job = this.jobs.get(id);
+    if (!job || job.userId !== user.id || job.mode !== 'download') {
+      throw new NotFoundException({ errorCode: 'KCC_JOB_NOT_FOUND', message: 'Conversion not found (BookOrbit may have restarted)' });
+    }
+    return job;
+  }
+
   latestJob(user: RequestUser, bookId: number): KccConvertJob | null {
-    const jobs = [...this.jobs.values()].filter((job) => job.userId === user.id && job.bookId === bookId);
+    const jobs = [...this.jobs.values()].filter((job) => job.userId === user.id && job.bookId === bookId && job.mode !== 'download');
     const latest = jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     return latest ? this.toDto(latest) : null;
   }
@@ -273,6 +385,18 @@ export class KccConvertService {
 
       await this.writeMetadata(file.bookId, converted);
       const fileHash = await computeFileHash(converted);
+      if (job.mode === 'download') {
+        await mkdir(this.downloadsDir(), { recursive: true });
+        const placed = await this.placement.forDownload(user, file, converted, fileHash, join(this.downloadsDir(), `${job.id}.cbz`));
+        job.downloadPath = placed.absolutePath;
+        job.sizeBytes = (await stat(placed.absolutePath)).size;
+        job.outputName = `${basename(file.absolutePath, extname(file.absolutePath))}.cbz`;
+        job.state = 'done';
+        this.logger.log(
+          `[fork.kcc.convert] [end] jobId=${job.id} bookId=${job.bookId} mode=download durationMs=${Date.now() - startedAt} hash=${fileHash.slice(0, 8)} - converted for a device`,
+        );
+        return;
+      }
       const placed =
         job.mode === 'replace'
           ? await this.placement.replace(file, converted, fileHash, job.id)
@@ -390,8 +514,24 @@ export class KccConvertService {
   private pruneJobs(): void {
     const cutoff = Date.now() - FINISHED_JOB_TTL_MS;
     for (const [id, job] of this.jobs) {
-      if (job.finishedAt && Date.parse(job.finishedAt) < cutoff) this.jobs.delete(id);
+      if (job.finishedAt && Date.parse(job.finishedAt) < cutoff) {
+        if (job.downloadPath) void rm(job.downloadPath, { force: true }).catch(() => undefined);
+        this.jobs.delete(id);
+      }
     }
+  }
+
+  private toDeviceDto(job: JobRecord): KccDeviceJob {
+    return {
+      id: job.id,
+      bookId: job.bookId,
+      title: job.title,
+      state: job.state,
+      error: job.error,
+      fileName: job.state === 'done' ? job.outputName : null,
+      sizeBytes: job.sizeBytes ?? null,
+      ready: job.state === 'done' && Boolean(job.downloadPath),
+    };
   }
 
   private toDto(job: JobRecord): KccConvertJob {
@@ -399,7 +539,7 @@ export class KccConvertService {
       id: job.id,
       bookId: job.bookId,
       title: job.title,
-      mode: job.mode,
+      mode: job.mode === 'download' ? 'keep' : job.mode,
       state: job.state,
       error: job.error,
       outputName: job.outputName,

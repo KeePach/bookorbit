@@ -64,3 +64,11 @@ export class KccJobListQueryDto {
   @IsISO8601()
   since?: string;
 }
+
+/** A KOReader device's conversion: one of the user's presets, or KCC's defaults without one (or with null). */
+export class KccDeviceConvertDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  presetId?: number;
+}

@@ -122,6 +122,26 @@ export class KccFilePlacementService {
     });
   }
 
+  /**
+   * A conversion only for a device's download: the result moves out of the job folder (which is
+   * deleted when the job ends) to `target`, outside the library. Its hash is linked to the book, as
+   * a Keep copy's is, so KOReader recognises the downloaded file.
+   */
+  async forDownload(user: RequestUser, file: KccBookFile, converted: string, fileHash: string, target: string): Promise<PlacedFile> {
+    try {
+      await rename(converted, target);
+    } catch {
+      await copyFile(converted, target);
+    }
+    await this.koreaderRepo.upsertBookHashLink(user.id, fileHash, file.fileId, {
+      title: file.title ?? basename(file.absolutePath),
+      authors: null,
+      lastOpen: null,
+    });
+    await this.koreaderRepo.clearUnmatchedBooks(user.id, [fileHash], true);
+    return { absolutePath: target, fileHash };
+  }
+
   private exists(path: string): Promise<boolean> {
     return stat(path).then(
       () => true,

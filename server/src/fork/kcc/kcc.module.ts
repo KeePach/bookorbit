@@ -23,5 +23,7 @@ import { KccRepository } from './kcc.repository';
   // CbzService is upstream's comic reader service. CbzModule doesn't export it, so this module has
   // its own instance (own page caches) for the Pages tab and for leaving pages out.
   providers: [KccRepository, KccClientService, KccPresetsService, KccConvertService, KccFilePlacementService, KccPagesService, CbzService],
+  // For KccKoreaderController, which ForkModule registers next to its KOReader guard.
+  exports: [KccClientService, KccPresetsService, KccConvertService],
 })
 export class KccModule {}
