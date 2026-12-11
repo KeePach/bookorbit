@@ -11,6 +11,7 @@ and leaves that part of the plugin exactly as upstream wrote it. install() never
   addToMainMenu   adds BookOrbit > Fanfic updates and BookOrbit > Folders to ignore
   getDocumentDigest, init, ReadHistory.addItem, statistics' ReaderReady
                   keep books in ignored folders away from BookOrbit (bookorbit_fork_ignore)
+  catalog covers  one refresh while a page's covers arrive, not one per three (bookorbit_fork_covers)
 ]]
 local Fork = { installed = false }
 
@@ -98,10 +99,14 @@ local function installIgnore(BookOrbit)
     require("bookorbit_fork_ignore").install(BookOrbit)
 end
 
+local function installCovers()
+    require("bookorbit_fork_covers").install(require("bookorbit_catalog"))
+end
+
 function Fork.install(BookOrbit)
     if Fork.installed then return end
     Fork.installed = true
-    for _, step in ipairs({ wrapMatchCheck, wrapRequestSweep, wrapMainMenu, installIgnore }) do
+    for _, step in ipairs({ wrapMatchCheck, wrapRequestSweep, wrapMainMenu, installIgnore, installCovers }) do
         local ok, err = pcall(step, BookOrbit)
         if not ok then warn("BookOrbit fork: install step failed:", err) end
     end

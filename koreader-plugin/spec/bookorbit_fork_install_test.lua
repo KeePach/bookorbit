@@ -31,6 +31,13 @@ package.loaded["bookorbit_fork_ondevice"] = {
     refresh = function(plugin) table.insert(ondevice_checks, plugin) end,
 }
 
+local covers_installs = {}
+local catalog_class = { name = "catalog" }
+package.loaded["bookorbit_catalog"] = catalog_class
+package.loaded["bookorbit_fork_covers"] = {
+    install = function(Catalog) table.insert(covers_installs, Catalog) end,
+}
+
 local ignore_installs = {}
 package.loaded["bookorbit_fork_ignore"] = {
     install = function(BookOrbit) table.insert(ignore_installs, BookOrbit) end,
@@ -77,6 +84,7 @@ assert(#calls == 1 and calls[1].original == upstream and calls[1].client == clie
 assert(body.hashes[1] == "h", "the upstream result comes back")
 
 assert(#ignore_installs == 1 and ignore_installs[1] == BookOrbit, "the ignored folders hooks are installed on the plugin class")
+assert(#covers_installs == 1 and covers_installs[1] == catalog_class, "the cover refresh change is installed on the catalog class")
 
 local wrapped = api.matchCheck
 Fork.install(BookOrbit)
