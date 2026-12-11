@@ -37,6 +37,10 @@ package.loaded["bookorbit_catalog"] = catalog_class
 package.loaded["bookorbit_fork_covers"] = {
     install = function(Catalog) table.insert(covers_installs, Catalog) end,
 }
+local home_installs = {}
+package.loaded["bookorbit_fork_home"] = {
+    install = function(Catalog) table.insert(home_installs, Catalog) end,
+}
 
 local ignore_installs = {}
 package.loaded["bookorbit_fork_ignore"] = {
@@ -85,6 +89,7 @@ assert(body.hashes[1] == "h", "the upstream result comes back")
 
 assert(#ignore_installs == 1 and ignore_installs[1] == BookOrbit, "the ignored folders hooks are installed on the plugin class")
 assert(#covers_installs == 1 and covers_installs[1] == catalog_class, "the cover refresh change is installed on the catalog class")
+assert(#home_installs == 1 and home_installs[1] == catalog_class, "the Home refresh change is installed on the catalog class")
 
 local wrapped = api.matchCheck
 Fork.install(BookOrbit)

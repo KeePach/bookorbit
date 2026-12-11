@@ -12,6 +12,8 @@ and leaves that part of the plugin exactly as upstream wrote it. install() never
   getDocumentDigest, init, ReadHistory.addItem, statistics' ReaderReady
                   keep books in ignored folders away from BookOrbit (bookorbit_fork_ignore)
   catalog covers  one refresh while a page's covers arrive, not one per three (bookorbit_fork_covers)
+  Home            its background update redrawn once with its new covers, or not at all when it's
+                  the same (bookorbit_fork_home)
 ]]
 local Fork = { installed = false }
 
@@ -103,10 +105,14 @@ local function installCovers()
     require("bookorbit_fork_covers").install(require("bookorbit_catalog"))
 end
 
+local function installHome()
+    require("bookorbit_fork_home").install(require("bookorbit_catalog"))
+end
+
 function Fork.install(BookOrbit)
     if Fork.installed then return end
     Fork.installed = true
-    for _, step in ipairs({ wrapMatchCheck, wrapRequestSweep, wrapMainMenu, installIgnore, installCovers }) do
+    for _, step in ipairs({ wrapMatchCheck, wrapRequestSweep, wrapMainMenu, installIgnore, installCovers, installHome }) do
         local ok, err = pcall(step, BookOrbit)
         if not ok then warn("BookOrbit fork: install step failed:", err) end
     end
