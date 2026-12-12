@@ -60,7 +60,7 @@ async function mountShelf(body: SeriesReleasesOverviewResponse, props: { limit?:
 }
 
 function cardNames(wrapper: Awaited<ReturnType<typeof mountShelf>>): string[] {
-  return wrapper.findAll('[data-testid="upcoming-card"]').map((card) => card.find('p').text())
+  return wrapper.findAll('[data-testid="upcoming-card"]').map((card) => card.get('a[title]').text())
 }
 
 describe('UpcomingReleasesShelf', () => {
@@ -69,11 +69,11 @@ describe('UpcomingReleasesShelf', () => {
     resetReleaseOverviewForTests()
   })
 
-  it('lists announced volumes nearest first, then the series whose check is due', async () => {
+  it('lists the series with a dated volume, oldest first, then the ones whose check is due', async () => {
     const wrapper = await mountShelf(OVERVIEW)
 
     expect(wrapper.find('h2').text()).toBe('Upcoming Volumes')
-    // Undated volumes and series that were checked recently stay on the Upcoming page.
+    // Up to date series stay on the Upcoming page; a volume saved without a date counts for nothing.
     expect(cardNames(wrapper)).toEqual(['Out Now', 'Aki Sora', 'Animan'])
     expect(wrapper.find('[data-testid="upcoming-releases-shelf"] span.rounded-full').text()).toBe('2')
     expect(wrapper.text()).toContain('See all')

@@ -16585,7 +16585,8 @@
       "confirm": "Stop tracking"
     },
     "toast": {
-      "collected": "{volume} collected."
+      "collected": "{volume} collected.",
+      "checked": "Marked as checked today."
     },
     "badge": {
       "title": "{count, plural, =0 {Tracked, no volume listed yet} one {# upcoming volume} other {# upcoming volumes}}",
@@ -16607,36 +16608,34 @@
       "linkCopied": "Calendar link copied. Paste it into your calendar app as a subscription.",
       "copyFailed": "Could not copy the link.",
       "download": "Download .ics",
-      "waiting": "Waiting for a date",
       "noVolume": "No volume listed yet",
       "empty": "No upcoming volumes yet. Track a series from its page and they gather here."
     },
     "upcoming": {
-      "facts": "{volumes, plural, one {# card} other {# cards}} · {series, plural, one {# tracked series} other {# tracked series}}",
+      "facts": "{series, plural, one {# tracked series} other {# tracked series}} · {volumes, plural, one {# volume waiting} other {# volumes waiting}}",
       "searchPlaceholder": "Search series or volume",
       "noMatch": "Nothing upcoming matches these filters.",
       "clear": "Clear filters",
-      "next": "Next: {volume}",
-      "nextUnknown": "Next volume",
+      "checkIn": "{count, plural, =0 {Check today} one {Check in #d} other {Check in #d}}",
+      "nothingTracked": "No volume tracked yet",
+      "lookForNext": "Time to look for the next volume",
+      "moreVolumes": "+{count} more",
+      "showMore": "Show {count} more",
+      "undo": "Undo",
       "filters": {
         "label": "Release status",
         "all": "All",
         "out": "Out",
         "soon": "Soon",
         "scheduled": "Scheduled",
-        "waiting": "No date",
         "check": "Check due"
-      },
-      "licensed": {
-        "label": "Licensing",
-        "all": "All",
-        "yes": "Licensed",
-        "no": "Not licensed"
       },
       "sort": {
         "label": "Sort by",
         "date": "Release date",
-        "name": "Series name"
+        "name": "Series name",
+        "added": "Date tracked",
+        "check": "Next check"
       },
       "shelf": {
         "announced": "{count, plural, one {# volume announced} other {# volumes announced}}",
@@ -16646,6 +16645,44 @@
         "scrollLeft": "Scroll left",
         "scrollRight": "Scroll right"
       }
+    },
+    "tabs": {
+      "label": "Upcoming sections",
+      "upcoming": "Upcoming",
+      "nodate": "No date",
+      "uptodate": "Up to date",
+      "options": "Options",
+      "empty": {
+        "upcoming": "No volume with a date is waiting, and no series is due for a check.",
+        "nodate": "Every tracked series has had a volume or a check.",
+        "uptodate": "No series is up to date right now."
+      },
+      "hint": {
+        "nodate": "Tracked series nobody has worked on yet. Add a volume once one is announced, or press Checked today if nothing is.",
+        "uptodate": "Every tracked volume is in. Each series shows as Check due again when its check interval runs out."
+      }
+    },
+    "options": {
+      "jump": "Jump to",
+      "mangabaka": "MangaBaka reading sync",
+      "undated": "Volumes without a date"
+    },
+    "checkInterval": {
+      "title": "Release checks",
+      "subtitle": "How long a series stays Up to date after a Got it or Checked today before it shows as Check due again. The reminders and the calendar follow it.",
+      "label": "Check every",
+      "unit": "days",
+      "saved": "Check interval saved."
+    },
+    "undated": {
+      "title": "{count, plural, one {# volume without a date} other {# volumes without a date}}",
+      "subtitle": "Saved before release dates were required (an old Got it opened most of them as the next volume). They no longer count for any status: give one a date, or delete it.",
+      "addDate": "Add date",
+      "removeAll": "Delete all",
+      "confirmTitle": "{count, plural, one {Delete # volume without a date?} other {Delete # volumes without a date?}}",
+      "confirmDescription": "Volumes with a date and the ones you already got stay as they are.",
+      "removedAll": "Volumes without a date deleted.",
+      "someFailed": "{count, plural, one {# volume could not be deleted.} other {# volumes could not be deleted.}}"
     },
     "import": {
       "done": "{imported, plural, one {# entry} other {# entries}} imported, {skipped} skipped.",

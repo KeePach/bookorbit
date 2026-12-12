@@ -49,6 +49,20 @@ export function useSeriesLicensing() {
     }
   }
 
+  /** Days a series stays Up to date before a check is due. */
+  async function saveCheckEveryDays(checkEveryDays: number): Promise<void> {
+    saving.value = true
+    try {
+      overview.value = await apiJson<SeriesLicensingOverview>(
+        '/api/v1/series-releases/licensing',
+        jsonBody('PATCH', { checkEveryDays }),
+        'seriesReleases.errors.licensing',
+      )
+    } finally {
+      saving.value = false
+    }
+  }
+
   async function startRun(): Promise<void> {
     saving.value = true
     try {
@@ -63,5 +77,5 @@ export function useSeriesLicensing() {
     if (pollTimer !== null) clearTimeout(pollTimer)
   })
 
-  return { overview, loading, saving, error, load, saveLibraries, startRun }
+  return { overview, loading, saving, error, load, saveLibraries, saveCheckEveryDays, startRun }
 }

@@ -42,10 +42,17 @@ export function useReleaseOverview() {
     return ensure()
   }
 
+  /** Fetches again but keeps showing the current answer until the new one is in, so a page does not blink. */
+  function reload(): Promise<void> {
+    if (inflight) return inflight
+    inflight = fetchOverview()
+    return inflight
+  }
+
   const bySeries = computed(() => new Map<number, SeriesReleaseOverviewSeries>(overview.value?.series.map((entry) => [entry.seriesId, entry]) ?? []))
   const loaded = computed(() => overview.value !== null)
 
-  return { overview, bySeries, loaded, failed, ensure, refresh }
+  return { overview, bySeries, loaded, failed, ensure, refresh, reload }
 }
 
 /** Specs share module state, so each one starts from nothing. */

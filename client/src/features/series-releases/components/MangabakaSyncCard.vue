@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { ArrowLeftRight, Loader2, RefreshCw } from '@lucide/vue'
+import { ArrowLeftRight, Loader2, RefreshCw, Search } from '@lucide/vue'
+import type { MangabakaSyncSeriesSummary } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import { formatDateTime } from '@/i18n/formatters'
 import { errorMessage } from '@/lib/api-json'
 import { useMangabakaSyncSettings } from '../composables/useMangabakaSync'
 import MangabakaSyncResultLine from './MangabakaSyncResultLine.vue'
@@ -66,11 +68,48 @@ async function runAll(): Promise<void> {
   }
 }
 
+/*
+ * A large library can have hundreds of picked series, and each one's result is on its own series
+ * page too. So the card sums them up, lists only the ones that failed, and keeps the full list
+ * behind "Show all", searchable and shown a page at a time.
+ */
+const PAGE = 25
+const showAll = ref(false)
+const query = ref('')
+const shown = ref(PAGE)
+watch(query, () => {
+  shown.value = PAGE
+})
+
+const picked = computed<MangabakaSyncSeriesSummary[]>(() => settings.value?.series ?? [])
+const summary = computed(() => {
+  const counts = { synced: 0, nothing: 0, failed: 0, never: 0 }
+  for (const series of picked.value) {
+    const outcome = series.last?.outcome
+    if (!outcome) counts.never++
+    else if (outcome === 'error') counts.failed++
+    else if (outcome === 'skipped') counts.nothing++
+    else counts.synced++
+  }
+  return counts
+})
+const lastRun = computed(() => {
+  const times = picked.value.map((series) => series.last?.syncedAt).filter((value): value is string => Boolean(value))
+  if (times.length === 0) return null
+  return new Date(times.reduce((latest, value) => (value > latest ? value : latest)))
+})
+const failed = computed(() => picked.value.filter((series) => series.last?.outcome === 'error'))
+const matching = computed(() => {
+  const needle = query.value.trim().toLocaleLowerCase()
+  return needle ? picked.value.filter((series) => series.seriesName.toLocaleLowerCase().includes(needle)) : picked.value
+})
+const listed = computed(() => (showAll.value ? matching.value.slice(0, shown.value) : failed.value))
+
 onMounted(() => void load())
 </script>
 
 <template>
-  <section class="mt-6 rounded-lg border border-border bg-muted/30 p-3" data-testid="mangabaka-sync-card">
+  <section class="rounded-lg border border-border bg-muted/30 p-3" data-testid="mangabaka-sync-card">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
@@ -128,28 +167,62 @@ onMounted(() => void load())
         <button type="button" class="font-medium text-destructive hover:underline" :disabled="saving" @click="removeToken">Remove</button>
       </div>
 
-      <ul v-if="settings.configured && settings.series.length > 0" class="mt-3 space-y-2" data-testid="mangabaka-sync-series">
-        <li v-for="series in settings.series" :key="series.seriesId" class="min-w-0">
-          <div class="flex flex-wrap items-center gap-x-2">
-            <RouterLink
-              :to="{ name: 'series-detail', params: { seriesId: series.seriesId } }"
-              class="truncate text-sm font-medium text-foreground hover:underline"
-            >
-              {{ series.seriesName }}
-            </RouterLink>
-            <a
-              v-if="series.last?.url"
-              :href="series.last.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-[11px] text-primary hover:underline"
-            >
-              MangaBaka
-            </a>
-          </div>
-          <MangabakaSyncResultLine :result="series.last" />
-        </li>
-      </ul>
+      <template v-if="settings.configured && picked.length > 0">
+        <p class="mt-3 text-xs text-muted-foreground" data-testid="mangabaka-sync-summary">
+          {{ summary.synced }} synced · {{ summary.nothing }} with nothing to send<template v-if="summary.failed > 0">
+            · <span class="font-medium text-destructive">{{ summary.failed }} failed</span></template
+          ><template v-if="summary.never > 0"> · {{ summary.never }} not synced yet</template
+          ><template v-if="lastRun"> · last run {{ formatDateTime(lastRun) }}</template>
+        </p>
+
+        <div v-if="showAll" class="mt-2 flex items-center gap-2">
+          <label class="relative min-w-0 flex-1">
+            <Search :size="13" class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              v-model="query"
+              type="search"
+              autocomplete="off"
+              placeholder="Search picked series"
+              aria-label="Search picked series"
+              class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-sm text-foreground"
+              data-testid="mangabaka-sync-search"
+            />
+          </label>
+        </div>
+
+        <ul v-if="listed.length > 0" class="mt-2 space-y-2" data-testid="mangabaka-sync-series">
+          <li v-for="series in listed" :key="series.seriesId" class="min-w-0">
+            <div class="flex flex-wrap items-center gap-x-2">
+              <RouterLink
+                :to="{ name: 'series-detail', params: { seriesId: series.seriesId } }"
+                class="truncate text-sm font-medium text-foreground hover:underline"
+              >
+                {{ series.seriesName }}
+              </RouterLink>
+              <a
+                v-if="series.last?.url"
+                :href="series.last.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-[11px] text-primary hover:underline"
+              >
+                MangaBaka
+              </a>
+            </div>
+            <MangabakaSyncResultLine :result="series.last" />
+          </li>
+        </ul>
+        <p v-else-if="showAll" class="mt-2 text-xs text-muted-foreground">No picked series matches.</p>
+
+        <div class="mt-2 flex flex-wrap items-center gap-3 text-xs">
+          <button v-if="showAll && matching.length > shown" type="button" class="font-medium text-primary hover:underline" @click="shown += PAGE">
+            Show {{ Math.min(PAGE, matching.length - shown) }} more
+          </button>
+          <button type="button" class="font-medium text-primary hover:underline" data-testid="mangabaka-sync-show-all" @click="showAll = !showAll">
+            {{ showAll ? 'Show only problems' : `Show all ${picked.length} picked series` }}
+          </button>
+        </div>
+      </template>
       <p v-else-if="settings.configured" class="mt-2 text-xs text-muted-foreground">
         No series picked yet. Open a series and turn on "Sync to MangaBaka".
       </p>

@@ -1,57 +1,65 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { CalendarClock, CalendarPlus, Download, ExternalLink, X } from '@lucide/vue'
-import type { SeriesReleaseCalendarInfo } from '@bookorbit/types'
+import { useIntersectionObserver } from '@vueuse/core'
+import { CalendarClock, CalendarPlus, Download, X } from '@lucide/vue'
+import type { SeriesReleaseCalendarInfo, SeriesReleaseOverviewRelease } from '@bookorbit/types'
 import BrowseHeader from '@/components/browse-header/BrowseHeader.vue'
 import BrowseInlineGroup from '@/components/browse-header/BrowseInlineGroup.vue'
 import BrowseLibraryPicker from '@/components/browse-header/BrowseLibraryPicker.vue'
 import BrowseSearchField from '@/components/browse-header/BrowseSearchField.vue'
 import BrowseSortControl from '@/components/browse-header/BrowseSortControl.vue'
 import BrowseViewControls from '@/components/browse-header/BrowseViewControls.vue'
-import { barDivider, segmentItem, segmentTrack } from '@/components/browse-header/browse-header'
+import { barDivider } from '@/components/browse-header/browse-header'
 import { Button } from '@/components/ui/button'
 import type { BookViewMode } from '@/composables/useDisplaySettings'
+import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraries } from '@/features/library/composables/useLibraries'
-import { formatDate } from '@/i18n/formatters'
+import { formatDate, formatNumber } from '@/i18n/formatters'
 import { apiJson } from '@/lib/api-json'
 import { copyToClipboard } from '@/lib/clipboard'
-import { cn } from '@/lib/utils'
-import ReleaseColorsCard from '../components/ReleaseColorsCard.vue'
-import SeriesLicensingCard from '../components/SeriesLicensingCard.vue'
-import MangabakaSyncCard from '../components/MangabakaSyncCard.vue'
+import UpcomingOptions from '../components/UpcomingOptions.vue'
+import UpcomingSeriesCard from '../components/UpcomingSeriesCard.vue'
+import UpcomingSeriesRow from '../components/UpcomingSeriesRow.vue'
 import UpcomingStatusTabs from '../components/UpcomingStatusTabs.vue'
-import UpcomingVolumeCard from '../components/UpcomingVolumeCard.vue'
-import { useReleaseColors } from '../composables/useReleaseColors'
+import UpcomingTabs from '../components/UpcomingTabs.vue'
+import UpcomingVolumeEditor from '../components/UpcomingVolumeEditor.vue'
 import { useReleaseOverview } from '../composables/useReleaseOverview'
-import { daysUntil } from '../lib/release-state'
-import { chipStyle, type SurfaceStyle } from '../lib/release-style'
+import { useUpcomingActions } from '../composables/useUpcomingActions'
 import {
   UPCOMING_SORTS,
   buildUpcomingItems,
   countByFilter,
+  countByTab,
+  defaultOrder,
   groupItems,
   matchesFilter,
   narrowItems,
   parseUpcomingQuery,
   sortItems,
+  tabOf,
   toUpcomingQuery,
   type UpcomingFilter,
+  type UpcomingGroup,
   type UpcomingItem,
-  type UpcomingLicensed,
   type UpcomingQuery,
   type UpcomingSort,
+  type UpcomingTab,
 } from '../lib/upcoming-items'
 
 defineOptions({ name: 'ReleaseAgendaView' })
 
+/** Cards drawn at a time; more come in as the end of the page scrolls into view. */
+const PAGE_SIZE = 60
+
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const { overview, loaded, failed, refresh } = useReleaseOverview()
+const { overview, loaded, failed, refresh, reload } = useReleaseOverview()
 const { libraries, fetchLibraries } = useLibraries()
+const { isSuperuser } = usePermissions()
 
 const mainRef = ref<HTMLElement | null>(null)
 const calendarPath = ref<string | null>(null)
@@ -88,33 +96,52 @@ watch(q, (value) => {
   if (value !== state.value.q) update({ q: value })
 })
 
-const isFiltered = computed(
-  () => state.value.filter !== 'all' || state.value.libraryId !== null || state.value.licensed !== 'all' || state.value.q.trim() !== '',
-)
+const isFiltered = computed(() => state.value.filter !== 'all' || state.value.libraryId !== null || state.value.q.trim() !== '')
 
 function clearFilters() {
   q.value = ''
-  update({ filter: 'all', libraryId: null, licensed: 'all', q: '' })
+  update({ filter: 'all', libraryId: null, q: '' })
+}
+
+function selectTab(tab: UpcomingTab) {
+  const sort = UPCOMING_SORTS[tab][0]
+  update({ tab, filter: 'all', sort, order: defaultOrder(sort) })
 }
 
 /* ---- Items ---- */
 
 const allItems = computed(() => buildUpcomingItems(overview.value?.series ?? [], new Date(), overview.value?.checkEveryDays))
 const narrowed = computed(() => narrowItems(allItems.value, state.value))
-const counts = computed(() => countByFilter(narrowed.value))
-const visible = computed(() =>
-  sortItems(
-    narrowed.value.filter((item) => matchesFilter(item, state.value.filter)),
-    state.value.sort,
-    state.value.order,
-  ),
+const tabCounts = computed(() => countByTab(narrowed.value))
+const filterCounts = computed(() => countByFilter(narrowed.value))
+const inTab = computed(() => narrowed.value.filter((item) => tabOf(item) === state.value.tab && matchesFilter(item, state.value.filter)))
+const ordered = computed(() => sortItems(inTab.value, state.value.tab, state.value.sort, state.value.order))
+
+/** Per group, how many cards it holds in all, so a heading counts right while the page is still filling in. */
+const groupTotals = computed(() => new Map(groupItems(ordered.value, state.value.tab).map((group) => [group.key, group.items.length])))
+
+const shownCount = ref(PAGE_SIZE)
+watch(
+  () => [state.value.tab, state.value.filter, state.value.sort, state.value.order, state.value.libraryId, state.value.q],
+  () => {
+    shownCount.value = PAGE_SIZE
+  },
 )
-const groups = computed(() =>
-  groupItems(visible.value, state.value.sort, (day) => formatDate(day, { month: 'long', year: 'numeric' }), t('seriesReleases.agenda.waiting')),
+const groups = computed(() => groupItems(ordered.value.slice(0, shownCount.value), state.value.tab))
+const hasMore = computed(() => ordered.value.length > shownCount.value)
+
+const sentinel = ref<HTMLElement | null>(null)
+useIntersectionObserver(
+  sentinel,
+  ([entry]) => {
+    if (entry?.isIntersecting && hasMore.value) shownCount.value += PAGE_SIZE
+  },
+  { root: mainRef, rootMargin: '600px 0px' },
 )
 
-const trackedCount = computed(() => overview.value?.series.length ?? 0)
-const nothingTracked = computed(() => loaded.value && allItems.value.length === 0)
+const trackedCount = computed(() => allItems.value.length)
+const waitingVolumes = computed(() => allItems.value.reduce((sum, item) => sum + item.releases.length, 0))
+const nothingTracked = computed(() => loaded.value && (overview.value?.series.length ?? 0) === 0)
 
 /** Only libraries that actually hold a tracked series are worth offering. */
 const libraryOptions = computed(() => {
@@ -122,15 +149,22 @@ const libraryOptions = computed(() => {
   return libraries.value.filter((library) => present.has(library.id)).map((library) => ({ id: library.id, name: library.name }))
 })
 
-/** The licensing switch appears once a licensing check has had its say about something. */
-const hasLicensing = computed(() => allItems.value.some((item) => item.licensed !== null))
-
-const LICENSED_OPTIONS: UpcomingLicensed[] = ['all', 'yes', 'no']
+/** Libraries where the caller may change releases: the quick actions show only for series in one of them. */
+const editableLibraries = computed(
+  () =>
+    new Set(libraries.value.filter((library) => library.accessLevel === 'editor' || library.accessLevel === 'owner').map((library) => library.id)),
+)
+function editable(item: UpcomingItem): boolean {
+  return isSuperuser.value || item.libraryIds.some((id) => editableLibraries.value.has(id))
+}
 
 const sortLabels = computed<Record<UpcomingSort, string>>(() => ({
   date: t('seriesReleases.upcoming.sort.date'),
   name: t('seriesReleases.upcoming.sort.name'),
+  added: t('seriesReleases.upcoming.sort.added'),
+  check: t('seriesReleases.upcoming.sort.check'),
 }))
+const sortOptions = computed<readonly UpcomingSort[]>(() => UPCOMING_SORTS[state.value.tab])
 
 const headerViewMode = computed<BookViewMode>(() => (state.value.view === 'list' ? 'list' : 'grid'))
 
@@ -139,25 +173,34 @@ function handleViewMode(mode: BookViewMode) {
 }
 
 function setSort(sort: UpcomingSort) {
-  update({ sort, order: sort === state.value.sort ? state.value.order : 'asc' })
+  update({ sort, order: sort === state.value.sort ? state.value.order : defaultOrder(sort) })
 }
 
-/* ---- List rows ---- */
-
-function rowPill(item: UpcomingItem): string {
-  if (item.kind === 'today') return t('seriesReleases.badge.today')
-  if (item.kind === 'overdue') return t('seriesReleases.badge.out')
-  if (item.kind === 'soon') return t('seriesReleases.badge.inDays', { count: daysUntil(item.release?.releaseDate ?? null) ?? 0 })
-  if (item.kind === 'scheduled' && item.day) return formatDate(item.day, { month: 'short', day: 'numeric' })
-  if (item.kind === 'check') return t('seriesReleases.badge.check')
-  if (item.kind === 'caughtUp') return t('seriesReleases.badge.upToDate')
-  return t('seriesReleases.badge.noDate')
+function selectFilter(filter: UpcomingFilter) {
+  update({ filter })
 }
 
-const { looks } = useReleaseColors()
+function groupLabel(group: UpcomingGroup): string | null {
+  if (group.type === 'check') return t('seriesReleases.upcoming.filters.check')
+  if (group.type === 'month' && group.day) return formatDate(group.day, { month: 'long', year: 'numeric' })
+  return null
+}
 
-function rowChip(item: UpcomingItem): SurfaceStyle {
-  return chipStyle(item.kind, looks.value[item.kind])
+/* ---- Actions ---- */
+
+const { busy, collect, checkedToday } = useUpcomingActions(reload)
+const editing = ref<{ seriesId: number; releaseId: number } | null>(null)
+
+function handleCollect(item: UpcomingItem, release: SeriesReleaseOverviewRelease) {
+  void collect(item.seriesId, release)
+}
+
+function handleChecked(item: UpcomingItem) {
+  void checkedToday(item.seriesId)
+}
+
+function handleEdit(item: UpcomingItem, release: SeriesReleaseOverviewRelease) {
+  editing.value = { seriesId: item.seriesId, releaseId: release.id }
 }
 
 /* ---- Calendar ---- */
@@ -170,9 +213,7 @@ async function copyCalendarLink() {
   else toast.error(t('seriesReleases.agenda.copyFailed'))
 }
 
-function selectFilter(filter: UpcomingFilter) {
-  update({ filter })
-}
+const emptyText = computed(() => (isFiltered.value ? t('seriesReleases.upcoming.noMatch') : t(`seriesReleases.tabs.empty.${state.value.tab}`)))
 </script>
 
 <template>
@@ -182,11 +223,11 @@ function selectFilter(filter: UpcomingFilter) {
       :title="t('seriesReleases.agenda.title')"
       icon="CalendarClock"
       fallback-icon="Calendar"
-      :folded-count="String(visible.length)"
+      :folded-count="String(trackedCount)"
       :scroll-container="mainRef"
     >
       <template #facts>
-        <span class="truncate">{{ t('seriesReleases.upcoming.facts', { volumes: visible.length, series: trackedCount }) }}</span>
+        <span class="truncate">{{ t('seriesReleases.upcoming.facts', { series: trackedCount, volumes: waitingVolumes }) }}</span>
       </template>
 
       <template v-if="calendarUrl" #actions>
@@ -201,80 +242,71 @@ function selectFilter(filter: UpcomingFilter) {
       </template>
 
       <template #bar>
-        <BrowseSearchField v-model="q" :placeholder="t('seriesReleases.upcoming.searchPlaceholder')" :active="isFiltered" @clear="clearFilters" />
-        <span :class="barDivider" aria-hidden="true" />
-        <BrowseSortControl
-          :label="sortLabels[state.sort]"
-          :direction="state.order"
-          :changed="state.sort !== 'date' || state.order !== 'asc'"
-          popover-class="w-48 p-2"
-          @toggle-direction="update({ order: state.order === 'asc' ? 'desc' : 'asc' })"
-        >
-          <div class="mb-2 px-1 text-xs font-medium text-muted-foreground">{{ t('seriesReleases.upcoming.sort.label') }}</div>
-          <div class="flex flex-col gap-0.5">
-            <button
-              v-for="field in UPCOMING_SORTS"
-              :key="field"
-              type="button"
-              class="flex items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted"
-              :class="state.sort === field ? 'font-medium text-foreground' : 'text-muted-foreground'"
-              @click="setSort(field)"
-            >
-              {{ sortLabels[field] }}
-              <span v-if="state.sort === field" class="text-xs text-primary" aria-hidden="true">{{ state.order === 'asc' ? '↑' : '↓' }}</span>
-            </button>
-          </div>
-        </BrowseSortControl>
-        <span :class="barDivider" aria-hidden="true" />
-        <BrowseInlineGroup
-          :label="t('seriesReleases.upcoming.filters.label')"
-          :value="state.filter === 'all' ? null : t(`seriesReleases.upcoming.filters.${state.filter}`)"
-          :active="state.filter !== 'all'"
-          :show-label="false"
-        >
-          <UpcomingStatusTabs :filter="state.filter" :counts="counts" @select="selectFilter" />
-        </BrowseInlineGroup>
-        <BrowseInlineGroup
-          v-if="hasLicensing"
-          hide-on-phone
-          :label="t('seriesReleases.upcoming.licensed.label')"
-          :value="state.licensed === 'all' ? null : t(`seriesReleases.upcoming.licensed.${state.licensed}`)"
-          :active="state.licensed !== 'all'"
-          :show-label="false"
-        >
-          <div :class="segmentTrack" role="group" :aria-label="t('seriesReleases.upcoming.licensed.label')">
-            <button
-              v-for="option in LICENSED_OPTIONS"
-              :key="option"
-              type="button"
-              :class="segmentItem"
-              :aria-pressed="state.licensed === option"
-              @click="update({ licensed: option })"
-            >
-              {{ t(`seriesReleases.upcoming.licensed.${option}`) }}
-            </button>
-          </div>
-        </BrowseInlineGroup>
+        <template v-if="state.tab !== 'options'">
+          <BrowseSearchField v-model="q" :placeholder="t('seriesReleases.upcoming.searchPlaceholder')" :active="isFiltered" @clear="clearFilters" />
+          <span :class="barDivider" aria-hidden="true" />
+          <BrowseSortControl
+            :label="sortLabels[state.sort]"
+            :direction="state.order"
+            :changed="state.sort !== sortOptions[0] || state.order !== defaultOrder(state.sort)"
+            popover-class="w-48 p-2"
+            @toggle-direction="update({ order: state.order === 'asc' ? 'desc' : 'asc' })"
+          >
+            <div class="mb-2 px-1 text-xs font-medium text-muted-foreground">{{ t('seriesReleases.upcoming.sort.label') }}</div>
+            <div class="flex flex-col gap-0.5">
+              <button
+                v-for="field in sortOptions"
+                :key="field"
+                type="button"
+                class="flex items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted"
+                :class="state.sort === field ? 'font-medium text-foreground' : 'text-muted-foreground'"
+                @click="setSort(field)"
+              >
+                {{ sortLabels[field] }}
+                <span v-if="state.sort === field" class="text-xs text-primary" aria-hidden="true">{{ state.order === 'asc' ? '↑' : '↓' }}</span>
+              </button>
+            </div>
+          </BrowseSortControl>
+        </template>
+        <template v-if="state.tab === 'upcoming'">
+          <span :class="barDivider" aria-hidden="true" />
+          <BrowseInlineGroup
+            :label="t('seriesReleases.upcoming.filters.label')"
+            :value="state.filter === 'all' ? null : t(`seriesReleases.upcoming.filters.${state.filter}`)"
+            :active="state.filter !== 'all'"
+            :show-label="false"
+          >
+            <UpcomingStatusTabs :filter="state.filter" :counts="filterCounts" @select="selectFilter" />
+          </BrowseInlineGroup>
+        </template>
         <BrowseLibraryPicker
-          v-if="libraryOptions.length > 1"
+          v-if="libraryOptions.length > 1 && state.tab !== 'options'"
           hide-on-phone
           :libraries="libraryOptions"
           :model-value="state.libraryId"
           @update:model-value="update({ libraryId: $event })"
         />
-        <span :class="barDivider" aria-hidden="true" />
-        <BrowseViewControls
-          :view-mode="headerViewMode"
-          :allowed-view-modes="['grid', 'list']"
-          :show-selection="false"
-          :show-display="false"
-          @update:view-mode="handleViewMode"
-        />
+        <template v-if="state.tab !== 'options'">
+          <span :class="barDivider" aria-hidden="true" />
+          <BrowseViewControls
+            :view-mode="headerViewMode"
+            :allowed-view-modes="['grid', 'list']"
+            :show-selection="false"
+            :show-display="false"
+            @update:view-mode="handleViewMode"
+          />
+        </template>
       </template>
     </BrowseHeader>
 
     <main ref="mainRef" class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-2 pb-10">
+      <div class="sticky top-0 z-40 mb-3 bg-background/95 backdrop-blur-sm">
+        <UpcomingTabs :tab="state.tab" :counts="tabCounts" @select="selectTab" />
+      </div>
+
       <p v-if="failed" role="alert" class="mt-6 text-sm text-destructive">{{ t('seriesReleases.errors.load') }}</p>
+
+      <UpcomingOptions v-else-if="state.tab === 'options'" @edit="editing = $event" />
 
       <div v-else-if="nothingTracked" class="flex flex-col items-center px-5 py-14 text-center">
         <div class="mb-3 grid size-11 place-items-center rounded-xl bg-surface-3 text-muted-foreground">
@@ -283,9 +315,10 @@ function selectFilter(filter: UpcomingFilter) {
         <p class="max-w-sm text-[13px] text-muted-foreground">{{ t('seriesReleases.agenda.empty') }}</p>
       </div>
 
-      <div v-else-if="loaded && visible.length === 0" class="flex flex-col items-center px-5 py-14 text-center">
-        <p class="text-[15px] font-semibold text-foreground">{{ t('seriesReleases.upcoming.noMatch') }}</p>
+      <div v-else-if="loaded && ordered.length === 0" class="flex flex-col items-center px-5 py-14 text-center" data-testid="upcoming-empty">
+        <p class="max-w-sm text-[14px] font-medium text-foreground">{{ emptyText }}</p>
         <button
+          v-if="isFiltered"
           type="button"
           class="mt-3 flex h-8 items-center gap-1.5 rounded-lg border border-input px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           @click="clearFilters"
@@ -296,70 +329,54 @@ function selectFilter(filter: UpcomingFilter) {
       </div>
 
       <template v-else>
-        <section v-for="group in groups" :key="group.key" class="pt-4 first:pt-0" :data-testid="`upcoming-group-${group.key}`">
-          <h2 v-if="group.label" class="flex items-center gap-2.5 pb-2 text-[12.5px] font-bold tracking-[0.03em] text-foreground">
-            <span>{{ group.label }}</span>
-            <span class="font-medium tabular-nums text-muted-foreground">{{ group.items.length }}</span>
+        <p v-if="state.tab !== 'upcoming'" class="mb-3 text-xs text-muted-foreground">{{ t(`seriesReleases.tabs.hint.${state.tab}`) }}</p>
+        <section v-for="group in groups" :key="group.key" class="pb-5" :data-testid="`upcoming-group-${group.key}`">
+          <h2 v-if="groupLabel(group)" class="flex items-center gap-2.5 pb-2 text-[12.5px] font-bold tracking-[0.03em] text-foreground">
+            <span>{{ groupLabel(group) }}</span>
+            <span class="font-medium tabular-nums text-muted-foreground">{{ formatNumber(groupTotals.get(group.key) ?? group.items.length) }}</span>
             <span class="h-px flex-1 bg-border" />
           </h2>
 
-          <div v-if="state.view === 'grid'" class="upcoming-grid grid gap-4">
-            <UpcomingVolumeCard v-for="item in group.items" :key="item.key" :item="item" />
+          <div v-if="state.view === 'grid'" class="upcoming-grid grid gap-3">
+            <UpcomingSeriesCard
+              v-for="item in group.items"
+              :key="item.key"
+              :item="item"
+              :editable="editable(item)"
+              :busy="busy.has(item.seriesId)"
+              @collect="handleCollect"
+              @checked="handleChecked"
+              @edit="handleEdit"
+            />
           </div>
 
           <ul v-else class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-            <li v-for="item in group.items" :key="item.key" class="flex items-center gap-3 px-3.5 py-2.5" data-testid="upcoming-row">
-              <div class="w-10 shrink-0 text-center">
-                <template v-if="item.day">
-                  <p class="text-lg font-semibold leading-none tabular-nums text-foreground">{{ item.day.getDate() }}</p>
-                  <p class="mt-0.5 text-[10px] uppercase text-muted-foreground">{{ formatDate(item.day, { month: 'short' }) }}</p>
-                </template>
-                <CalendarClock v-else :size="16" class="mx-auto text-muted-foreground" aria-hidden="true" />
-              </div>
-              <div class="min-w-0 flex-1">
-                <RouterLink
-                  :to="{ name: 'series-detail', params: { seriesId: item.seriesId } }"
-                  class="block truncate text-sm font-medium text-foreground hover:underline"
-                >
-                  {{ item.seriesName }}
-                </RouterLink>
-                <p class="truncate text-xs text-muted-foreground">
-                  <template v-if="item.release">
-                    {{ item.release.volume }}<template v-if="item.release.note"> &middot; {{ item.release.note }}</template>
-                  </template>
-                  <template v-else>{{ t('seriesReleases.agenda.noVolume') }}</template>
-                </p>
-              </div>
-              <a
-                v-if="item.storeUrl"
-                :href="item.storeUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="shrink-0 text-muted-foreground hover:text-foreground"
-                :aria-label="t('seriesReleases.card.store')"
-              >
-                <ExternalLink :size="14" aria-hidden="true" />
-              </a>
-              <span
-                :class="cn('inline-flex h-[21px] shrink-0 items-center rounded-md px-1.5 text-[11.5px] font-semibold', rowChip(item).class)"
-                :style="rowChip(item).style"
-              >
-                {{ rowPill(item) }}
-              </span>
-            </li>
+            <UpcomingSeriesRow
+              v-for="item in group.items"
+              :key="item.key"
+              :item="item"
+              :editable="editable(item)"
+              :busy="busy.has(item.seriesId)"
+              @collect="handleCollect"
+              @checked="handleChecked"
+              @edit="handleEdit"
+            />
           </ul>
         </section>
+        <div v-if="hasMore" ref="sentinel" class="flex justify-center py-6" data-testid="upcoming-more">
+          <button type="button" class="text-xs font-medium text-primary hover:underline" @click="shownCount += PAGE_SIZE">
+            {{ t('seriesReleases.upcoming.showMore', { count: Math.min(PAGE_SIZE, ordered.length - shownCount) }) }}
+          </button>
+        </div>
       </template>
-
-      <SeriesLicensingCard class="mx-auto max-w-3xl" />
-      <MangabakaSyncCard class="mx-auto max-w-3xl" />
-      <ReleaseColorsCard class="mx-auto max-w-3xl" />
     </main>
+
+    <UpcomingVolumeEditor :target="editing" @close="editing = null" @changed="reload" />
   </section>
 </template>
 
 <style scoped>
 .upcoming-grid {
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
 }
 </style>

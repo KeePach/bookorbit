@@ -9,7 +9,7 @@ import type { TrackedReleaseKind } from '../lib/release-state'
 import { dotStyle } from '../lib/release-style'
 import type { UpcomingFilter } from '../lib/upcoming-items'
 
-/** Built like Series' status tabs; each dot wears the color of the cover frames it selects. */
+/** The status chips of the Upcoming tab, built like Series' status tabs; each dot wears the color of the cover frames it selects. */
 const props = defineProps<{
   filter: UpcomingFilter
   counts: Record<UpcomingFilter, number>
@@ -29,7 +29,6 @@ const tabs = computed(() =>
       { value: 'out', kind: 'overdue' },
       { value: 'soon', kind: 'soon' },
       { value: 'scheduled', kind: 'scheduled' },
-      { value: 'waiting', kind: 'undated' },
       { value: 'check', kind: 'check' },
     ] as const satisfies readonly { value: UpcomingFilter; kind: TrackedReleaseKind | null }[]
   ).map((tab) => ({

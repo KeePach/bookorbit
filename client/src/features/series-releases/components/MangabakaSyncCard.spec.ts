@@ -45,33 +45,45 @@ describe('MangabakaSyncCard', () => {
     expect(wrapper.text()).toContain('Token saved (…abcd)')
   })
 
-  it('lists the synced series with what their last sync did', async () => {
+  it('sums the picked series up, lists only the failed ones, and keeps the rest behind Show all', async () => {
+    const last = (outcome: 'updated' | 'skipped' | 'error', message: string) => ({
+      outcome,
+      message,
+      mangabakaId: '10',
+      url: 'https://mangabaka.org/manga/10/S',
+      state: 'reading' as const,
+      progressChapter: 12,
+      progressVolume: null,
+      syncedAt: '2026-11-27T10:00:00.000Z',
+    })
     const wrapper = await mountCard(
       settings({
         series: [
-          {
-            seriesId: 4,
-            seriesName: 'Solo Leveling',
-            last: {
-              outcome: 'updated',
-              message: 'Updated on MangaBaka: chapter 12.',
-              mangabakaId: '10',
-              url: 'https://mangabaka.org/manga/10/S',
-              state: 'reading',
-              progressChapter: 12,
-              progressVolume: null,
-              syncedAt: '2026-11-27T10:00:00.000Z',
-            },
-          },
+          { seriesId: 4, seriesName: 'Solo Leveling', last: last('updated', 'Updated on MangaBaka: chapter 12.') },
           { seriesId: 5, seriesName: 'Berserk', last: null },
+          { seriesId: 6, seriesName: 'Animan', last: last('skipped', 'Nothing read or wanted yet, so nothing was sent.') },
+          { seriesId: 7, seriesName: 'Ayako', last: last('error', 'MangaBaka answered 500.') },
         ],
       }),
     )
-    const list = wrapper.find('[data-testid="mangabaka-sync-series"]')
-    expect(list.text()).toContain('Solo Leveling')
-    expect(list.text()).toContain('Updated on MangaBaka: chapter 12.')
-    expect(list.text()).toContain('Berserk')
+
+    const summary = wrapper.get('[data-testid="mangabaka-sync-summary"]').text()
+    expect(summary).toContain('1 synced')
+    expect(summary).toContain('1 with nothing to send')
+    expect(summary).toContain('1 failed')
+    expect(summary).toContain('1 not synced yet')
+    let list = wrapper.get('[data-testid="mangabaka-sync-series"]')
+    expect(list.text()).toContain('Ayako')
+    expect(list.text()).toContain('MangaBaka answered 500.')
+    expect(list.text()).not.toContain('Solo Leveling')
+
+    await wrapper.get('[data-testid="mangabaka-sync-show-all"]').trigger('click')
+    list = wrapper.get('[data-testid="mangabaka-sync-series"]')
+    expect(list.findAll('li')).toHaveLength(4)
     expect(list.text()).toContain('Not synced yet.')
+
+    await wrapper.get('[data-testid="mangabaka-sync-search"]').setValue('soLo')
+    expect(wrapper.get('[data-testid="mangabaka-sync-series"]').findAll('li')).toHaveLength(1)
   })
 
   it('starts a sync of every series', async () => {

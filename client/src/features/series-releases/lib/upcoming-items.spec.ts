@@ -3,155 +3,198 @@ import type { SeriesReleaseOverviewSeries } from '@bookorbit/types'
 import {
   buildUpcomingItems,
   countByFilter,
+  countByTab,
   groupItems,
   narrowItems,
   parseUpcomingQuery,
   releaseCoverUrl,
   sortItems,
+  tabOf,
   toUpcomingQuery,
+  type UpcomingItem,
 } from './upcoming-items'
 
-const NOW = new Date(2026, 10, 15, 12)
+const NOW = new Date(2026, 11, 12, 12)
 
 function series(overrides: Partial<SeriesReleaseOverviewSeries>): SeriesReleaseOverviewSeries {
   return {
     seriesId: 1,
     name: 'Series',
     finished: false,
-    checkedAt: '2026-11-10',
+    checkedAt: '2026-12-01',
+    started: true,
+    trackedSince: '2026-11-01',
     releases: [],
     libraryIds: [1],
-    licensed: null,
+    licensed: true,
     coverBookId: null,
     ...overrides,
   }
 }
 
+const volume = (id: number, label: string, releaseDate: string | null) => ({ id, volume: label, releaseDate, note: null, coverVersion: null })
+
+/** Betrayed by the Hero: two volumes out, two far off, one saved without a date long ago. */
+const BETRAYED = series({
+  seriesId: 3890,
+  name: 'Betrayed by the Hero',
+  releases: [
+    volume(7, 'Vol. 7', '2027-06-15'),
+    volume(2, 'Vol. 2', '2025-07-29'),
+    volume(6, 'Vol. 6', '2027-01-12'),
+    volume(3, 'Vol. 3', '2025-10-07'),
+    volume(9, 'Vol. 9', null),
+  ],
+})
+
 const SAMPLE: SeriesReleaseOverviewSeries[] = [
-  series({
-    seriesId: 3,
-    name: 'Aki Sora',
-    licensed: true,
-    libraryIds: [1],
-    coverBookId: 30,
-    releases: [
-      { id: 1, volume: '6', releaseDate: '2026-11-20', note: null, coverVersion: 99 },
-      { id: 2, volume: '7', releaseDate: '2027-01-10', note: null, coverVersion: null },
-    ],
-  }),
-  series({
-    seriesId: 4,
-    name: 'Out Now',
-    libraryIds: [2],
-    releases: [{ id: 3, volume: '2', releaseDate: '2026-11-15', note: null }],
-  }),
-  series({ seriesId: 5, name: 'Animan', licensed: true, libraryIds: [2], checkedAt: '2026-09-01' }),
-  series({ seriesId: 6, name: 'Fresh', licensed: false, libraryIds: [1] }),
-  series({ seriesId: 7, name: 'Done', finished: true }),
+  BETRAYED,
+  series({ seriesId: 2, name: 'Asobi Asobase', releases: [volume(20, 'Omnibus 1', '2027-01-05'), volume(21, 'Omnibus 2', '2027-04-20')] }),
+  series({ seriesId: 4, name: 'Aria', releases: [volume(40, 'Vol. 3', '2026-12-20')] }),
+  series({ seriesId: 5, name: 'Zom 100', started: false, trackedSince: '2026-11-28', libraryIds: [2] }),
+  series({ seriesId: 6, name: 'Akane-banashi', started: false, trackedSince: '2026-10-02' }),
+  series({ seriesId: 7, name: 'Animan', checkedAt: '2026-12-10' }),
+  series({ seriesId: 8, name: 'Ayako', checkedAt: '2026-10-01' }),
+  series({ seriesId: 9, name: 'Done', finished: true }),
 ]
 
-describe('buildUpcomingItems', () => {
-  it('makes a card per volume and one per unfinished series with nothing listed', () => {
-    const items = buildUpcomingItems(SAMPLE, NOW)
+const ITEMS = buildUpcomingItems(SAMPLE, NOW)
+const byId = (id: number) => ITEMS.find((item) => item.seriesId === id)!
 
-    expect(items.map((item) => [item.key, item.kind])).toEqual([
-      ['release-1', 'soon'],
-      ['release-2', 'scheduled'],
-      ['release-3', 'today'],
-      ['series-5', 'check'],
-      ['series-6', 'caughtUp'],
-    ])
-    expect(items[0]).toMatchObject({ seriesName: 'Aki Sora', licensed: true, coverBookId: 30, libraryIds: [1] })
+describe('buildUpcomingItems', () => {
+  it('makes one card per series, waiting on its oldest dated volume, with every dated volume along', () => {
+    const betrayed = byId(3890)
+    expect(ITEMS.filter((item) => item.seriesId === 3890)).toHaveLength(1)
+    expect(betrayed).toMatchObject({ kind: 'overdue', anchor: { id: 2, volume: 'Vol. 2' }, day: new Date(2025, 6, 29) })
+    expect(betrayed.releases.map((release) => release.volume)).toEqual(['Vol. 2', 'Vol. 3', 'Vol. 6', 'Vol. 7'])
   })
 
-  it('links the series store page from every card, also when nothing is listed', () => {
-    const items = buildUpcomingItems(
-      [
-        series({
-          seriesId: 3,
-          storeUrl: 'https://store.example/series-3',
-          releases: [
-            { id: 1, volume: '6', releaseDate: '2026-12-19', note: null },
-            { id: 2, volume: '7', releaseDate: '2027-01-12', note: null },
-          ],
-        }),
-        series({ seriesId: 4, storeUrl: 'https://store.example/series-4' }),
-        series({ seriesId: 5 }),
-      ],
-      NOW,
-    )
+  it('moves the card to the next volume once the oldest is gone', () => {
+    const after = buildUpcomingItems([{ ...BETRAYED, releases: BETRAYED.releases.filter((release) => release.id !== 2 && release.id !== 3) }], NOW)[0]
+    expect(after).toMatchObject({ kind: 'scheduled', anchor: { volume: 'Vol. 6' }, day: new Date(2027, 0, 12) })
+  })
 
-    expect(items.map((item) => [item.key, item.storeUrl])).toEqual([
-      ['release-1', 'https://store.example/series-3'],
-      ['release-2', 'https://store.example/series-3'],
-      ['series-4', 'https://store.example/series-4'],
-      ['series-5', null],
-    ])
+  it('reads No date, Up to date and Check due for series with nothing dated, and leaves finished ones out', () => {
+    expect(byId(5).kind).toBe('undated')
+    expect(byId(7)).toMatchObject({ kind: 'caughtUp', checkInDays: 28 })
+    expect(byId(8).kind).toBe('check')
+    expect(ITEMS.some((item) => item.seriesId === 9)).toBe(false)
+  })
+
+  it('follows the check interval it is given', () => {
+    const items = buildUpcomingItems([series({ seriesId: 7, checkedAt: '2026-12-10' })], NOW, 2)
+    expect(items[0].kind).toBe('check')
   })
 })
 
-describe('narrowing and counting', () => {
-  const items = buildUpcomingItems(SAMPLE, NOW)
-
-  it('counts every tab over the narrowed set', () => {
-    expect(countByFilter(items)).toEqual({ all: 5, out: 1, soon: 1, scheduled: 1, waiting: 2, check: 1 })
+describe('tabs, chips and narrowing', () => {
+  it('puts each card in one tab: dated and Check due in Upcoming', () => {
+    expect(ITEMS.map((item) => [item.seriesId, tabOf(item)])).toEqual([
+      [3890, 'upcoming'],
+      [2, 'upcoming'],
+      [4, 'upcoming'],
+      [5, 'nodate'],
+      [6, 'nodate'],
+      [7, 'uptodate'],
+      [8, 'upcoming'],
+    ])
+    expect(countByTab(ITEMS)).toEqual({ upcoming: 4, nodate: 2, uptodate: 1, options: 0 })
   })
 
-  it('narrows by library, licensing and search', () => {
-    expect(narrowItems(items, { q: '', libraryId: 2, licensed: 'all' }).map((item) => item.key)).toEqual(['release-3', 'series-5'])
-    expect(narrowItems(items, { q: '', libraryId: null, licensed: 'yes' }).map((item) => item.key)).toEqual(['release-1', 'release-2', 'series-5'])
-    expect(narrowItems(items, { q: '', libraryId: null, licensed: 'no' }).map((item) => item.key)).toEqual(['release-3', 'series-6'])
-    expect(narrowItems(items, { q: 'aki', libraryId: null, licensed: 'all' })).toHaveLength(2)
+  it('counts the status chips over the Upcoming tab only', () => {
+    expect(countByFilter(ITEMS)).toEqual({ all: 4, out: 1, soon: 1, scheduled: 1, check: 1 })
+  })
+
+  it('narrows by library and by series or volume name', () => {
+    expect(narrowItems(ITEMS, { q: '', libraryId: 2 }).map((item) => item.seriesId)).toEqual([5])
+    expect(narrowItems(ITEMS, { q: 'omnibus 2', libraryId: null }).map((item) => item.seriesId)).toEqual([2])
+    expect(narrowItems(ITEMS, { q: 'ARIA', libraryId: null }).map((item) => item.seriesId)).toEqual([4])
   })
 })
 
 describe('sorting and grouping', () => {
-  const items = buildUpcomingItems(SAMPLE, NOW)
-  const month = (day: Date) => `${day.getFullYear()}-${day.getMonth() + 1}`
+  const upcoming = ITEMS.filter((item) => tabOf(item) === 'upcoming')
+  const names = (items: UpcomingItem[]) => items.map((item) => item.seriesName)
 
-  it('puts dates first, nearest first, and keeps undated last even when reversed', () => {
-    expect(sortItems(items, 'date', 'asc').map((item) => item.key)).toEqual(['release-3', 'release-1', 'release-2', 'series-5', 'series-6'])
-    expect(sortItems(items, 'date', 'desc').map((item) => item.key)).toEqual(['release-2', 'release-1', 'release-3', 'series-5', 'series-6'])
+  it('puts Check due first, then the months oldest first, either way the months run', () => {
+    expect(names(sortItems(upcoming, 'upcoming', 'date', 'asc'))).toEqual(['Ayako', 'Betrayed by the Hero', 'Aria', 'Asobi Asobase'])
+    expect(names(sortItems(upcoming, 'upcoming', 'date', 'desc'))).toEqual(['Ayako', 'Asobi Asobase', 'Aria', 'Betrayed by the Hero'])
   })
 
-  it('sorts by series name either way', () => {
-    expect(sortItems(items, 'name', 'asc').map((item) => item.seriesName)).toEqual(['Aki Sora', 'Aki Sora', 'Animan', 'Fresh', 'Out Now'])
-    expect(sortItems(items, 'name', 'desc')[0].seriesName).toBe('Out Now')
+  it('sorts by name inside a month, never across months', () => {
+    const december = [
+      ...buildUpcomingItems(
+        [
+          series({ seriesId: 11, name: 'Zeta', releases: [volume(1, '1', '2026-12-14')] }),
+          series({ seriesId: 12, name: 'Alpha', releases: [volume(2, '1', '2026-12-30')] }),
+          series({ seriesId: 13, name: 'Beta', releases: [volume(3, '1', '2027-01-02')] }),
+        ],
+        NOW,
+      ),
+    ]
+    expect(names(sortItems(december, 'upcoming', 'name', 'asc'))).toEqual(['Alpha', 'Zeta', 'Beta'])
+    expect(names(sortItems(december, 'upcoming', 'date', 'asc'))).toEqual(['Zeta', 'Alpha', 'Beta'])
   })
 
-  it('groups by month with the undated last, or not at all by name', () => {
-    const byDate = groupItems(sortItems(items, 'date', 'asc'), 'date', month, 'Waiting')
-    expect(byDate.map((group) => [group.label, group.items.length])).toEqual([
-      ['2026-11', 2],
-      ['2027-1', 1],
-      ['Waiting', 2],
+  it('sorts No date by the day tracking started, newest first, and Up to date by the next check', () => {
+    const nodate = ITEMS.filter((item) => tabOf(item) === 'nodate')
+    expect(names(sortItems(nodate, 'nodate', 'added', 'desc'))).toEqual(['Zom 100', 'Akane-banashi'])
+    expect(names(sortItems(nodate, 'nodate', 'name', 'asc'))).toEqual(['Akane-banashi', 'Zom 100'])
+    const later = buildUpcomingItems(
+      [series({ seriesId: 20, name: 'Later', checkedAt: '2026-12-11' }), series({ seriesId: 21, name: 'Sooner', checkedAt: '2026-11-20' })],
+      NOW,
+    )
+    expect(names(sortItems(later, 'uptodate', 'check', 'asc'))).toEqual(['Sooner', 'Later'])
+  })
+
+  it('groups the Upcoming tab into a Check due row and months, and other tabs into one run', () => {
+    const groups = groupItems(sortItems(upcoming, 'upcoming', 'date', 'asc'), 'upcoming')
+    expect(groups.map((group) => [group.key, group.type, group.items.length])).toEqual([
+      ['check', 'check', 1],
+      ['month-2025-6', 'month', 1],
+      ['month-2026-11', 'month', 1],
+      ['month-2027-0', 'month', 1],
     ])
-    expect(groupItems(items, 'name', month, 'Waiting')).toEqual([{ key: 'all', label: null, items }])
+    expect(groups[1].day).toEqual(new Date(2025, 6, 1))
+    expect(
+      groupItems(
+        ITEMS.filter((item) => tabOf(item) === 'nodate'),
+        'nodate',
+      ).map((group) => group.type),
+    ).toEqual(['all'])
+    expect(groupItems([], 'upcoming')).toEqual([])
   })
 })
 
 describe('the address', () => {
   it('round-trips a page state and leaves defaults out', () => {
-    const state = parseUpcomingQuery({ state: 'soon', sort: 'name', order: 'desc', view: 'list', licensed: 'yes', libraryId: '3', q: 'aki' })
-    expect(state).toEqual({ filter: 'soon', sort: 'name', order: 'desc', view: 'list', licensed: 'yes', libraryId: 3, q: 'aki' })
-    expect(toUpcomingQuery(state)).toEqual({ state: 'soon', sort: 'name', order: 'desc', view: 'list', licensed: 'yes', libraryId: '3', q: 'aki' })
+    const state = parseUpcomingQuery({ tab: 'nodate', sort: 'name', order: 'desc', view: 'list', libraryId: '4', q: 'aki' })
+    expect(state).toEqual({ tab: 'nodate', filter: 'all', sort: 'name', order: 'desc', view: 'list', libraryId: 4, q: 'aki' })
+    expect(toUpcomingQuery(state)).toEqual({ tab: 'nodate', sort: 'name', order: 'desc', view: 'list', libraryId: '4', q: 'aki' })
     expect(toUpcomingQuery(parseUpcomingQuery({}))).toEqual({})
+    expect(parseUpcomingQuery({ tab: 'nodate' })).toMatchObject({ sort: 'added', order: 'desc' })
+    expect(toUpcomingQuery(parseUpcomingQuery({ tab: 'nodate' }))).toEqual({ tab: 'nodate' })
   })
 
-  it('ignores values it does not know', () => {
-    expect(parseUpcomingQuery({ state: 'nope', sort: 'size', libraryId: '-2', licensed: 'maybe' })).toMatchObject({
+  it('ignores values it does not know, and a status chip outside the Upcoming tab', () => {
+    expect(parseUpcomingQuery({ tab: 'nope', state: 'nope', sort: 'added', order: 'sideways', libraryId: '-1' })).toEqual({
+      tab: 'upcoming',
       filter: 'all',
       sort: 'date',
+      order: 'asc',
+      view: 'grid',
       libraryId: null,
-      licensed: 'all',
+      q: '',
     })
+    expect(parseUpcomingQuery({ tab: 'uptodate', state: 'out' }).filter).toBe('all')
+    expect(parseUpcomingQuery({ state: 'check' }).filter).toBe('check')
   })
 })
 
 describe('releaseCoverUrl', () => {
-  it('points at the cover endpoint with its version, or nowhere', () => {
-    expect(releaseCoverUrl({ id: 4, volume: '6', releaseDate: null, note: null, coverVersion: 12 })).toBe('/api/v1/series-releases/4/cover?v=12')
-    expect(releaseCoverUrl({ id: 4, volume: '6', releaseDate: null, note: null, coverVersion: null })).toBeNull()
+  it('points at the release cover with its version, or nothing', () => {
+    expect(releaseCoverUrl({ id: 5, volume: '1', releaseDate: null, note: null, coverVersion: 12 })).toBe('/api/v1/series-releases/5/cover?v=12')
+    expect(releaseCoverUrl({ id: 5, volume: '1', releaseDate: null, note: null, coverVersion: null })).toBeNull()
     expect(releaseCoverUrl(null)).toBeNull()
   })
 })

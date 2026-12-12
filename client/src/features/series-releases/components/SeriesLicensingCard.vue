@@ -73,7 +73,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="mt-6 rounded-lg border border-border bg-muted/30 p-3" data-testid="series-licensing-card">
+  <section class="rounded-lg border border-border bg-muted/30 p-3" data-testid="series-licensing-card">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">

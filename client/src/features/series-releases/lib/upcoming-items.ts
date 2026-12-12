@@ -1,40 +1,73 @@
 import type { SeriesReleaseOverviewRelease, SeriesReleaseOverviewSeries } from '@bookorbit/types'
-import { CHECK_EVERY_DAYS, datedReleases, parseLocalDay, releaseState, seriesStatus, type TrackedReleaseKind } from './release-state'
+import { CHECK_EVERY_DAYS, parseLocalDay, seriesStatus, type TrackedReleaseKind } from './release-state'
 
-/** One card on the Upcoming page: an announced volume, or a series still waiting on its next one. */
+/**
+ * One card on the Upcoming page: one tracked series. A series waiting on several volumes shows once,
+ * placed by the oldest of them (its anchor); the others ride along as colored chips.
+ */
 export interface UpcomingItem {
   key: string
   seriesId: number
   seriesName: string
-  /** Null for a tracked series with nothing listed yet. */
-  release: SeriesReleaseOverviewRelease | null
-  day: Date | null
   kind: TrackedReleaseKind
+  /** The oldest dated volume not marked Got it; null when nothing dated waits. */
+  anchor: SeriesReleaseOverviewRelease | null
+  /** The anchor's day: the month the card sits in. */
+  day: Date | null
+  /** Every dated volume waiting, oldest first, the anchor included. */
+  releases: SeriesReleaseOverviewRelease[]
+  /** Up to date: days until the next check is due (zero or less once due). */
+  checkInDays: number | null
+  /** The day tracking started, `YYYY-MM-DD`. */
+  trackedSince: string | null
   /** The series' store link; volumes have none of their own. */
   storeUrl: string | null
   libraryIds: number[]
-  licensed: boolean | null
   coverBookId: number | null
 }
 
-export const UPCOMING_FILTERS = ['all', 'out', 'soon', 'scheduled', 'waiting', 'check'] as const
+/** The page's tabs: dated series by month, the ones nobody has worked on yet, the caught-up ones, and the options. */
+export const UPCOMING_TABS = ['upcoming', 'nodate', 'uptodate', 'options'] as const
+export type UpcomingTab = (typeof UPCOMING_TABS)[number]
+
+/** Status chips inside the Upcoming tab. */
+export const UPCOMING_FILTERS = ['all', 'out', 'soon', 'scheduled', 'check'] as const
 export type UpcomingFilter = (typeof UPCOMING_FILTERS)[number]
 
-export const UPCOMING_SORTS = ['date', 'name'] as const
-export type UpcomingSort = (typeof UPCOMING_SORTS)[number]
+/** Sort fields per tab, the first being the default. */
+export const UPCOMING_SORTS = {
+  upcoming: ['date', 'name'],
+  nodate: ['added', 'name'],
+  uptodate: ['check', 'name'],
+  options: ['date'],
+} as const satisfies Record<UpcomingTab, readonly string[]>
+export type UpcomingSort = (typeof UPCOMING_SORTS)[UpcomingTab][number]
 
-export type UpcomingLicensed = 'all' | 'yes' | 'no'
+/** The natural direction of a sort: newest tracked first, everything else ascending. */
+export function defaultOrder(sort: UpcomingSort): 'asc' | 'desc' {
+  return sort === 'added' ? 'desc' : 'asc'
+}
+
 export type UpcomingView = 'grid' | 'list'
 
 const FILTER_KINDS: Record<Exclude<UpcomingFilter, 'all'>, readonly TrackedReleaseKind[]> = {
   out: ['today', 'overdue'],
   soon: ['soon'],
   scheduled: ['scheduled'],
-  waiting: ['undated', 'check', 'caughtUp'],
   check: ['check'],
 }
 
-/** Every dated volume as its own card, plus one card per unfinished series with no dated volume. */
+const DATED_KINDS: readonly TrackedReleaseKind[] = ['overdue', 'today', 'soon', 'scheduled']
+
+/** Which tab a card belongs to. Finished series appear in none. Check due ones open the Upcoming tab. */
+export function tabOf(item: Pick<UpcomingItem, 'kind'>): UpcomingTab | null {
+  if (DATED_KINDS.includes(item.kind) || item.kind === 'check') return 'upcoming'
+  if (item.kind === 'undated') return 'nodate'
+  if (item.kind === 'caughtUp') return 'uptodate'
+  return null
+}
+
+/** One card per tracked series that is still expecting volumes. */
 export function buildUpcomingItems(
   series: readonly SeriesReleaseOverviewSeries[],
   now: Date = new Date(),
@@ -44,28 +77,22 @@ export function buildUpcomingItems(
   for (const entry of series) {
     const status = seriesStatus(entry, now, everyDays)
     if (status.kind === 'finished') continue
-    const shared = {
+    const releases = status.anchor ? entry.releases.filter((release) => release.releaseDate !== null && parseLocalDay(release.releaseDate)) : []
+    releases.sort((a, b) => a.releaseDate!.localeCompare(b.releaseDate!) || a.id - b.id)
+    items.push({
+      key: `series-${entry.seriesId}`,
       seriesId: entry.seriesId,
       seriesName: entry.name,
-      libraryIds: entry.libraryIds ?? [],
-      licensed: entry.licensed ?? null,
-      coverBookId: entry.coverBookId ?? null,
+      kind: status.kind,
+      anchor: status.anchor,
+      day: status.anchor?.releaseDate ? parseLocalDay(status.anchor.releaseDate) : null,
+      releases,
+      checkInDays: status.checkInDays,
+      trackedSince: entry.trackedSince ?? null,
       storeUrl: entry.storeUrl ?? null,
-    }
-    const dated = datedReleases(entry.releases)
-    if (dated.length === 0) {
-      items.push({ ...shared, key: `series-${entry.seriesId}`, release: null, day: null, kind: status.kind })
-      continue
-    }
-    for (const release of dated) {
-      items.push({
-        ...shared,
-        key: `release-${release.id}`,
-        release,
-        day: release.releaseDate ? parseLocalDay(release.releaseDate) : null,
-        kind: releaseState(release, now),
-      })
-    }
+      libraryIds: entry.libraryIds ?? [],
+      coverBookId: entry.coverBookId ?? null,
+    })
   }
   return items
 }
@@ -77,81 +104,105 @@ export function matchesFilter(item: UpcomingItem, filter: UpcomingFilter): boole
 export interface UpcomingNarrowing {
   q: string
   libraryId: number | null
-  licensed: UpcomingLicensed
 }
 
-/** Everything but the status tab, so the tabs can count what each would show. */
+/** The search box and the library picker, before any tab or status chip. */
 export function narrowItems(items: readonly UpcomingItem[], narrowing: UpcomingNarrowing): UpcomingItem[] {
   const needle = narrowing.q.trim().toLocaleLowerCase()
   return items.filter((item) => {
     if (narrowing.libraryId !== null && !item.libraryIds.includes(narrowing.libraryId)) return false
-    if (narrowing.licensed === 'yes' && item.licensed !== true) return false
-    if (narrowing.licensed === 'no' && item.licensed === true) return false
     if (!needle) return true
-    return item.seriesName.toLocaleLowerCase().includes(needle) || (item.release?.volume.toLocaleLowerCase().includes(needle) ?? false)
+    return (
+      item.seriesName.toLocaleLowerCase().includes(needle) || item.releases.some((release) => release.volume.toLocaleLowerCase().includes(needle))
+    )
   })
 }
 
+/** Cards per tab, over the narrowed set. */
+export function countByTab(items: readonly UpcomingItem[]): Record<UpcomingTab, number> {
+  const counts: Record<UpcomingTab, number> = { upcoming: 0, nodate: 0, uptodate: 0, options: 0 }
+  for (const item of items) {
+    const tab = tabOf(item)
+    if (tab) counts[tab]++
+  }
+  return counts
+}
+
+/** Cards per status chip of the Upcoming tab. */
 export function countByFilter(items: readonly UpcomingItem[]): Record<UpcomingFilter, number> {
   const counts = Object.fromEntries(UPCOMING_FILTERS.map((filter) => [filter, 0])) as Record<UpcomingFilter, number>
   for (const item of items) {
+    if (tabOf(item) !== 'upcoming') continue
     for (const filter of UPCOMING_FILTERS) if (matchesFilter(item, filter)) counts[filter]++
   }
   return counts
 }
 
 function byName(a: UpcomingItem, b: UpcomingItem): number {
-  return a.seriesName.localeCompare(b.seriesName) || (a.release?.volume ?? '').localeCompare(b.release?.volume ?? '', undefined, { numeric: true })
+  return a.seriesName.localeCompare(b.seriesName, undefined, { numeric: true, sensitivity: 'base' })
 }
 
-/** Dated volumes nearest first (undated after them, by name), or everything by series name. */
-export function sortItems(items: readonly UpcomingItem[], sort: UpcomingSort, order: 'asc' | 'desc'): UpcomingItem[] {
-  const sorted = [...items].sort((a, b) => {
-    if (sort === 'name') return byName(a, b)
-    if (a.day && b.day) return a.day.getTime() - b.day.getTime() || byName(a, b)
-    if (a.day) return -1
-    if (b.day) return 1
-    return byName(a, b)
-  })
-  if (order === 'asc') return sorted
-  if (sort === 'name') return sorted.reverse()
-  // Reversing a date sort keeps the undated cards at the end: they have no place on the timeline.
-  const dated = sorted.filter((item) => item.day).reverse()
-  return [...dated, ...sorted.filter((item) => !item.day)]
+function monthKey(day: Date): number {
+  return day.getFullYear() * 12 + day.getMonth()
+}
+
+/**
+ * The cards of a tab in page order.
+ * - Upcoming: the Check due cards first (A to Z) whatever the direction, then the dated cards month by
+ *   month; the direction sets the order of the months and, inside one, of the dates or names.
+ * - No date: by the day tracking started (newest first by default) or by name.
+ * - Up to date: by the next check (soonest first by default) or by name.
+ */
+export function sortItems(items: readonly UpcomingItem[], tab: UpcomingTab, sort: UpcomingSort, order: 'asc' | 'desc'): UpcomingItem[] {
+  const sign = order === 'asc' ? 1 : -1
+  const list = [...items]
+  if (tab === 'upcoming') {
+    const checks = list.filter((item) => item.kind === 'check').sort(byName)
+    const dated = list
+      .filter((item) => item.day !== null)
+      .sort((a, b) => {
+        const month = monthKey(a.day!) - monthKey(b.day!)
+        if (month !== 0) return sign * month
+        if (sort === 'name') return sign * byName(a, b) || a.day!.getTime() - b.day!.getTime()
+        return sign * (a.day!.getTime() - b.day!.getTime()) || byName(a, b)
+      })
+    return [...checks, ...dated]
+  }
+  if (sort === 'name') return list.sort((a, b) => sign * byName(a, b))
+  if (tab === 'nodate') return list.sort((a, b) => sign * (a.trackedSince ?? '').localeCompare(b.trackedSince ?? '') || byName(a, b))
+  return list.sort((a, b) => sign * ((a.checkInDays ?? 0) - (b.checkInDays ?? 0)) || byName(a, b))
 }
 
 export interface UpcomingGroup {
   key: string
-  /** Null when the list is one run with no headings. */
-  label: string | null
+  /** `check` for the Check due row, `month` for a month, `all` for one run with no heading. */
+  type: 'check' | 'month' | 'all'
+  /** The month the group covers, for its heading. */
+  day: Date | null
   items: UpcomingItem[]
 }
 
-/** By date, one heading per month and one for the undated; by name, a single run. */
-export function groupItems(
-  items: readonly UpcomingItem[],
-  sort: UpcomingSort,
-  monthLabel: (day: Date) => string,
-  waitingLabel: string,
-): UpcomingGroup[] {
-  if (sort === 'name') return items.length > 0 ? [{ key: 'all', label: null, items: [...items] }] : []
+/** Upcoming: the Check due row, then one group per month, in the order given. Other tabs: one run. */
+export function groupItems(items: readonly UpcomingItem[], tab: UpcomingTab): UpcomingGroup[] {
+  if (items.length === 0) return []
+  if (tab !== 'upcoming') return [{ key: 'all', type: 'all', day: null, items: [...items] }]
   const groups: UpcomingGroup[] = []
-  const waiting: UpcomingItem[] = []
   for (const item of items) {
-    if (!item.day) {
-      waiting.push(item)
+    const last = groups.at(-1)
+    if (item.kind === 'check' || !item.day) {
+      if (last?.type === 'check') last.items.push(item)
+      else groups.push({ key: 'check', type: 'check', day: null, items: [item] })
       continue
     }
-    const label = monthLabel(item.day)
-    const last = groups.at(-1)
-    if (last && last.label === label) last.items.push(item)
-    else groups.push({ key: `month-${item.day.getFullYear()}-${item.day.getMonth()}`, label, items: [item] })
+    const key = `month-${item.day.getFullYear()}-${item.day.getMonth()}`
+    if (last?.key === key) last.items.push(item)
+    else groups.push({ key, type: 'month', day: new Date(item.day.getFullYear(), item.day.getMonth(), 1), items: [item] })
   }
-  if (waiting.length > 0) groups.push({ key: 'waiting', label: waitingLabel, items: waiting })
   return groups
 }
 
 export interface UpcomingQuery extends UpcomingNarrowing {
+  tab: UpcomingTab
   filter: UpcomingFilter
   sort: UpcomingSort
   order: 'asc' | 'desc'
@@ -165,16 +216,20 @@ function one(value: unknown): string | null {
 
 /** Reads the page state from the address, ignoring anything it does not recognise. */
 export function parseUpcomingQuery(query: Record<string, unknown>): UpcomingQuery {
+  const tabValue = one(query.tab)
+  const tab: UpcomingTab = (UPCOMING_TABS as readonly string[]).includes(tabValue ?? '') ? (tabValue as UpcomingTab) : 'upcoming'
   const filter = one(query.state)
-  const sort = one(query.sort)
-  const licensed = one(query.licensed)
+  const sorts: readonly string[] = UPCOMING_SORTS[tab]
+  const sortValue = one(query.sort)
+  const sort = (sorts.includes(sortValue ?? '') ? sortValue : sorts[0]) as UpcomingSort
+  const orderValue = one(query.order)
   const library = Number(one(query.libraryId))
   return {
-    filter: (UPCOMING_FILTERS as readonly string[]).includes(filter ?? '') ? (filter as UpcomingFilter) : 'all',
-    sort: (UPCOMING_SORTS as readonly string[]).includes(sort ?? '') ? (sort as UpcomingSort) : 'date',
-    order: one(query.order) === 'desc' ? 'desc' : 'asc',
+    tab,
+    filter: tab === 'upcoming' && (UPCOMING_FILTERS as readonly string[]).includes(filter ?? '') ? (filter as UpcomingFilter) : 'all',
+    sort,
+    order: orderValue === 'asc' || orderValue === 'desc' ? orderValue : defaultOrder(sort),
     view: one(query.view) === 'list' ? 'list' : 'grid',
-    licensed: licensed === 'yes' || licensed === 'no' ? licensed : 'all',
     libraryId: Number.isInteger(library) && library > 0 ? library : null,
     q: one(query.q) ?? '',
   }
@@ -183,11 +238,11 @@ export function parseUpcomingQuery(query: Record<string, unknown>): UpcomingQuer
 /** The address for a page state, defaults left out so a plain visit stays `/releases`. */
 export function toUpcomingQuery(state: UpcomingQuery): Record<string, string> {
   const query: Record<string, string> = {}
-  if (state.filter !== 'all') query.state = state.filter
-  if (state.sort !== 'date') query.sort = state.sort
-  if (state.order !== 'asc') query.order = state.order
+  if (state.tab !== 'upcoming') query.tab = state.tab
+  if (state.tab === 'upcoming' && state.filter !== 'all') query.state = state.filter
+  if (state.sort !== UPCOMING_SORTS[state.tab][0]) query.sort = state.sort
+  if (state.order !== defaultOrder(state.sort)) query.order = state.order
   if (state.view !== 'grid') query.view = state.view
-  if (state.licensed !== 'all') query.licensed = state.licensed
   if (state.libraryId !== null) query.libraryId = String(state.libraryId)
   if (state.q.trim()) query.q = state.q
   return query
