@@ -180,7 +180,14 @@ describe('Fork: MangaBaka reading sync (e2e)', () => {
     async () => {
       const status = await call('GET', `/series/${seriesId}`);
       expect(status.statusCode).toBe(200);
-      expect(status.json()).toEqual({ configured: true, enabled: true, selected: false, mangabakaId: '10', last: null });
+      expect(status.json()).toEqual({
+        configured: true,
+        enabled: true,
+        selected: false,
+        mangabakaId: '10',
+        url: 'https://mangabaka.org/manga/10/Fake',
+        last: null,
+      });
     },
     TIMEOUT_MS,
   );

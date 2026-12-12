@@ -180,6 +180,59 @@ describe('MangabakaSyncService', () => {
     );
     expect(describeBody({ progress_chapter: 10.5 })).toBe('chapter 10.5');
   });
+  describe("the series' MangaBaka link", () => {
+    it('links the series page even when the series is not synced', async () => {
+      const { service, repo, client } = build([read(1, '10v1')]);
+      repo.findSelected.mockResolvedValue(null);
+
+      const status = await service.seriesStatus(1, 7);
+
+      expect(status).toMatchObject({ selected: false, mangabakaId: '10', url: 'https://mangabaka.org/manga/10/S', last: null });
+      expect(client.series).toHaveBeenCalledWith('mb-secret-abcd', '10');
+    });
+
+    it("uses the last sync's link without asking MangaBaka again", async () => {
+      const { service, repo, client } = build([read(1, '10v1')]);
+      repo.findSelected.mockResolvedValue({
+        seriesId: 7,
+        seriesName: 'Series',
+        lastResult: { outcome: 'unchanged', url: 'https://mangabaka.org/manga/10/Old' },
+      });
+
+      const status = await service.seriesStatus(1, 7);
+
+      expect(status.url).toBe('https://mangabaka.org/manga/10/Old');
+      expect(client.series).not.toHaveBeenCalled();
+    });
+
+    it('shows the id without a link when MangaBaka fails, is slow, or there is no token or id', async () => {
+      const failing = build([read(1, '10v1')]);
+      failing.repo.findSelected.mockResolvedValue(null);
+      failing.client.series.mockRejectedValue(new MangabakaApiError('down', 500));
+      expect((await failing.service.seriesStatus(1, 7)).url).toBeNull();
+
+      vi.useFakeTimers();
+      const slow = build([read(1, '10v1')]);
+      slow.repo.findSelected.mockResolvedValue(null);
+      slow.client.series.mockReturnValue(new Promise(() => undefined));
+      const pending = slow.service.seriesStatus(1, 7);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await pending).url).toBeNull();
+      vi.useRealTimers();
+
+      const noToken = build([read(1, '10v1')]);
+      noToken.repo.findSettings.mockResolvedValue(null);
+      noToken.repo.findSelected.mockResolvedValue(null);
+      expect((await noToken.service.seriesStatus(1, 7)).url).toBeNull();
+      expect(noToken.client.series).not.toHaveBeenCalled();
+
+      const noId = build([read(1, null)]);
+      noId.repo.findSelected.mockResolvedValue(null);
+      expect((await noId.service.seriesStatus(1, 7)).url).toBeNull();
+      expect(noId.client.series).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a KOReader device's book", () => {
     it('answers with the series the book is in first and its sync', async () => {
       const { service, repo, scope } = build([read(1, '10v1')]);

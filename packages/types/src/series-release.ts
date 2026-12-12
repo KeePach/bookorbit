@@ -246,6 +246,11 @@ export interface MangabakaSyncSeriesStatus {
   selected: boolean;
   /** The MangaBaka series the books point at, when one is known. */
   mangabakaId: string | null;
+  /**
+   * That series' page on mangabaka.org, whether or not the series is synced: the last sync's link,
+   * else MangaBaka's own address for the id (looked up and cached). Null when unknown.
+   */
+  url?: string | null;
   last: MangabakaSyncResult | null;
 }
 

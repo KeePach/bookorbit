@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { RefreshCw } from '@lucide/vue'
@@ -13,6 +13,9 @@ const props = defineProps<{ seriesId: number }>()
 
 const ERROR_KEY = 'seriesReleases.errors.mangabakaSync'
 const { status, busy, load, setSelected, syncNow } = useMangabakaSeriesSync(() => props.seriesId)
+
+/** The series' MangaBaka page links whether or not the series is synced. */
+const pageUrl = computed(() => status.value?.url ?? status.value?.last?.url ?? null)
 
 watch(
   () => props.seriesId,
@@ -51,8 +54,8 @@ async function runNow(): Promise<void> {
         Sync to MangaBaka
       </label>
       <a
-        v-if="status.mangabakaId && status.last?.url"
-        :href="status.last.url"
+        v-if="status.mangabakaId && pageUrl"
+        :href="pageUrl"
         target="_blank"
         rel="noopener noreferrer"
         class="text-[11px] text-primary hover:underline"
@@ -65,7 +68,11 @@ async function runNow(): Promise<void> {
         <RefreshCw :size="12" :class="busy ? 'animate-spin' : ''" aria-hidden="true" />
         Sync now
       </Button>
-      <RouterLink v-if="!status.enabled" :to="{ name: 'series-releases' }" class="text-[11px] text-muted-foreground hover:underline">
+      <RouterLink
+        v-if="!status.enabled"
+        :to="{ name: 'series-releases', query: { tab: 'options' } }"
+        class="text-[11px] text-muted-foreground hover:underline"
+      >
         Sync is switched off
       </RouterLink>
     </div>

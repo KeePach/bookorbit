@@ -53,6 +53,9 @@ function maskToken(token: string): string | null {
   return token.length >= 4 ? token.slice(-4) : null;
 }
 
+/** How long the series page waits for MangaBaka to name a series' page before showing the id without a link. */
+const PAGE_URL_TIMEOUT_MS = 3000;
+
 /**
  * Fork-only: pushes the reading state of chosen series to the user's MangaBaka library. One way,
  * per series, never lowering MangaBaka's chapter or volume numbers.
@@ -133,13 +136,37 @@ export class MangabakaSyncService implements OnModuleInit, OnModuleDestroy {
       this.loadBooks(userId, seriesId),
       this.repo.licensingMangabakaId(seriesId),
     ]);
+    const mangabakaId = resolveMangabakaSeries(books, fallback).mangabakaId;
+    const last = selected?.lastResult ?? null;
     return {
       configured: settings !== null,
       enabled: settings?.enabled ?? false,
       selected: selected !== null,
-      mangabakaId: resolveMangabakaSeries(books, fallback).mangabakaId,
-      last: selected?.lastResult ?? null,
+      mangabakaId,
+      url: last?.url ?? (settings && mangabakaId ? await this.pageUrl(settings.apiToken, mangabakaId) : null),
+      last,
     };
+  }
+
+  /**
+   * MangaBaka's address for a series page (its canonical url, slug included), so the id links out
+   * even before the series is synced. The client caches lookups; a slow or failed one gives no link
+   * rather than holding up the series page.
+   */
+  private async pageUrl(token: string, mangabakaId: string): Promise<string | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), PAGE_URL_TIMEOUT_MS);
+    });
+    const lookup = this.client
+      .series(token, mangabakaId)
+      .then((series) => series.url)
+      .catch(() => null);
+    try {
+      return await Promise.race([lookup, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Turning a series on syncs it right away; the answer carries that first result. */
