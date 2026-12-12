@@ -4,6 +4,7 @@ import { CommonModule } from '../common/common.module';
 import { BookModule } from '../modules/book/book.module';
 import { KoreaderAuthFailureLimiter } from '../modules/koreader/koreader-auth-failure-limiter';
 import { KoreaderAuthGuard } from '../modules/koreader/koreader-auth.guard';
+import { HardcoverModule } from '../modules/hardcover/hardcover.module';
 import { KoreaderModule } from '../modules/koreader/koreader.module';
 import { UserBookStatusModule } from '../modules/user-book-status/user-book-status.module';
 import { SeriesReleaseModule } from '../modules/series-release/series-release.module';
@@ -15,6 +16,8 @@ import { CalibreRefsService } from './calibre-refs/calibre-refs.service';
 import { FileUpdatesRepository } from './file-updates/file-updates.repository';
 import { FileUpdatesService } from './file-updates/file-updates.service';
 import { forkSchemaProvider } from './fork-schema';
+import { HardcoverDeviceRepository } from './hardcover-device/hardcover-device.repository';
+import { HardcoverKoreaderController } from './hardcover-device/hardcover-koreader.controller';
 import { KccKoreaderController } from './kcc/kcc-koreader.controller';
 import { KccModule } from './kcc/kcc.module';
 import { MangabakaSyncKoreaderController } from './mangabaka-sync/mangabaka-sync-koreader.controller';
@@ -34,10 +37,11 @@ import { KoreaderForkController } from './koreader-fork.controller';
     UserBookStatusModule,
     KccModule,
     MangabakaSyncModule,
+    HardcoverModule,
     CalibreColumnsModule,
     SeriesReleaseModule,
   ],
-  controllers: [KoreaderForkController, KccKoreaderController, MangabakaSyncKoreaderController],
+  controllers: [KoreaderForkController, KccKoreaderController, MangabakaSyncKoreaderController, HardcoverKoreaderController],
   providers: [
     forkSchemaProvider,
     KoreaderAuthFailureLimiter,
@@ -47,6 +51,7 @@ import { KoreaderForkController } from './koreader-fork.controller';
     CalibreRefsService,
     FileUpdatesRepository,
     FileUpdatesService,
+    HardcoverDeviceRepository,
   ],
 })
 export class ForkModule {}

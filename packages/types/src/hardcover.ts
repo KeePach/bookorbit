@@ -182,3 +182,22 @@ export interface SetHardcoverEditionPayload {
 export interface SetHardcoverEditionResult {
   success: boolean;
 }
+
+/**
+ * Fork: a book's Hardcover sync as a KOReader device sees it (OrbitShelf): upstream's book sync
+ * state, the account's Hardcover setup, and the Hardcover book it's matched to. `lastResult`: the
+ * answer of a Sync now just made, else null.
+ */
+export interface HardcoverDeviceAccount {
+  tokenConfigured: boolean;
+  globalEnabled: boolean;
+  disabledReason: HardcoverSyncDisabledReason | null;
+  bookSyncMode: HardcoverBookSyncMode;
+}
+
+export interface HardcoverDeviceBookState extends HardcoverBookSyncState, HardcoverDeviceAccount {
+  hardcoverBookId: number | null;
+  hardcoverEditionId: number | null;
+  lastSyncedStatus: string | null;
+  lastResult: "synced" | "skipped" | "failed" | null;
+}

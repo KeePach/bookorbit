@@ -1,1 +1,1 @@
-export const FORK_CAPABILITIES = ['calibreResolve', 'fileUpdates', 'releaseLinks', 'reopenBooks', 'kccDownload', 'mangabakaSync'] as const;
+export const FORK_CAPABILITIES = ['calibreResolve', 'fileUpdates', 'releaseLinks', 'reopenBooks', 'kccDownload', 'mangabakaSync', 'hardcoverDevice'] as const;
