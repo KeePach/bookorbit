@@ -11,6 +11,8 @@ function makeRepo() {
     listDueForNotification: vi.fn().mockResolvedValue([]),
     listLibrariesForSeries: vi.fn().mockResolvedValue([]),
     listCheckDueForNotification: vi.fn().mockResolvedValue([]),
+    listCoverChecksDueForNotification: vi.fn().mockResolvedValue([]),
+    setCoverNotified: vi.fn().mockResolvedValue(undefined),
     setNotifiedStage: vi.fn().mockResolvedValue(undefined),
     setCheckNotified: vi.fn().mockResolvedValue(undefined),
   };
@@ -160,6 +162,40 @@ describe('SeriesReleaseNotifierService', () => {
       scope: { kind: 'library', libraryId: 2 },
     });
     expect(repo.setCheckNotified).toHaveBeenCalledWith([1, 2, 3, 4, 5], '2026-11-14');
+  });
+
+  it('asks to look for a cover per volume, and remembers it', async () => {
+    const { service, repo, notifications } = makeService();
+    repo.listCoverChecksDueForNotification.mockResolvedValue([{ id: 21, seriesId: 5, seriesName: 'Aria', volume: 'Vol. 4' }]);
+    repo.listLibrariesForSeries.mockResolvedValue([{ seriesId: 5, libraryId: 2 }]);
+
+    await service.runDaily(NOW);
+
+    expect(repo.listCoverChecksDueForNotification).toHaveBeenCalledWith('2026-11-14');
+    expect(notifications.notify).toHaveBeenCalledWith({
+      type: NotificationType.SeriesReleaseCheckDue,
+      title: 'Cover check due',
+      message: 'Look for a cover: Aria Vol. 4.',
+      actionUrl: '/series/5',
+      meta: { seriesId: 5, releaseId: 21, volume: 'Vol. 4', kind: 'cover' },
+      scope: { kind: 'library', libraryId: 2 },
+    });
+    expect(repo.setCoverNotified).toHaveBeenCalledWith([21], '2026-11-14');
+  });
+
+  it('sums up many cover checks in one library as a single notification', async () => {
+    const { service, repo, notifications } = makeService();
+    const due = [1, 2, 3, 4].map((id) => ({ id, seriesId: 5, seriesName: 'Aria', volume: `Vol. ${id}` }));
+    repo.listCoverChecksDueForNotification.mockResolvedValue(due);
+    repo.listLibrariesForSeries.mockResolvedValue([{ seriesId: 5, libraryId: 2 }]);
+
+    await service.runDaily(NOW);
+
+    expect(notifications.notify).toHaveBeenCalledTimes(1);
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Cover checks due', actionUrl: '/releases', meta: { count: 4, kind: 'cover' } }),
+    );
+    expect(repo.setCoverNotified).toHaveBeenCalledWith([1, 2, 3, 4], '2026-11-14');
   });
 
   it('does nothing when nothing is due', async () => {

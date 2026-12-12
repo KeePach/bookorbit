@@ -3,7 +3,7 @@ import { NotificationType, Permission } from '@bookorbit/types';
 
 import { NotificationService } from '../notification/notification.service';
 import { SeriesLicenseRepository } from './series-license.repository';
-import { SeriesReleaseRepository, type DueReleaseRow } from './series-release.repository';
+import { SeriesReleaseRepository, type CoverCheckDueRow, type DueReleaseRow } from './series-release.repository';
 import { todayIso } from './series-release.validation';
 
 /** Mirror of the client's release-state window (SOON_DAYS). The check interval is a setting. */
@@ -40,9 +40,10 @@ export class SeriesReleaseNotifierService {
     try {
       const releaseReminders = await this.notifyDueReleases(today);
       const checkReminders = await this.notifyCheckDue(today);
+      const coverReminders = await this.notifyCoverChecks(today);
       const staleReminder = await this.notifyStaleLicenseData(today);
       this.logger.log(
-        `[${event}] [end] day=${today} releaseReminders=${releaseReminders} checkReminders=${checkReminders} staleReminder=${staleReminder} - series release reminders dispatched`,
+        `[${event}] [end] day=${today} releaseReminders=${releaseReminders} checkReminders=${checkReminders} coverReminders=${coverReminders} staleReminder=${staleReminder} - series release reminders dispatched`,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -137,6 +138,53 @@ export class SeriesReleaseNotifierService {
       today,
     );
     return series.length;
+  }
+
+  /**
+   * "Look for a cover" for volumes whose own cover reminder is due (the user sets the days per
+   * volume). Same shape as the release checks: a few get their own notification, a crowd in one
+   * library gets one summary. A volume is notified again after its own number of days while it
+   * stays due; "Checked, no cover yet" or a cover ends it. Never on the calendar.
+   */
+  private async notifyCoverChecks(today: string): Promise<number> {
+    const due = await this.repo.listCoverChecksDueForNotification(today);
+    if (due.length === 0) return 0;
+    const libraries = await this.repo.listLibrariesForSeries([...new Set(due.map((row) => row.seriesId))]);
+    const bySeries = new Map<number, number[]>();
+    for (const { seriesId, libraryId } of libraries) bySeries.set(seriesId, [...(bySeries.get(seriesId) ?? []), libraryId]);
+
+    const byLibrary = new Map<number, CoverCheckDueRow[]>();
+    for (const row of due) {
+      for (const libraryId of bySeries.get(row.seriesId) ?? []) byLibrary.set(libraryId, [...(byLibrary.get(libraryId) ?? []), row]);
+    }
+    for (const [libraryId, rows] of byLibrary) {
+      if (rows.length > CHECK_DIGEST_THRESHOLD) {
+        await this.notifications.notify({
+          type: NotificationType.SeriesReleaseCheckDue,
+          title: 'Cover checks due',
+          message: `${rows.length} upcoming volumes still have no cover. Time to look for them.`,
+          actionUrl: '/releases',
+          meta: { count: rows.length, kind: 'cover' },
+          scope: { kind: 'library', libraryId },
+        });
+        continue;
+      }
+      for (const row of rows) {
+        await this.notifications.notify({
+          type: NotificationType.SeriesReleaseCheckDue,
+          title: 'Cover check due',
+          message: `Look for a cover: ${row.seriesName} ${row.volume}.`,
+          actionUrl: `/series/${row.seriesId}`,
+          meta: { seriesId: row.seriesId, releaseId: row.id, volume: row.volume, kind: 'cover' },
+          scope: { kind: 'library', libraryId },
+        });
+      }
+    }
+    await this.repo.setCoverNotified(
+      due.map((row) => row.id),
+      today,
+    );
+    return due.length;
   }
 
   /**

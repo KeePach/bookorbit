@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, lte, notExists, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lte, notExists, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type { ContentFilterRules, SeriesReleaseStatus } from '@bookorbit/types';
@@ -67,6 +67,13 @@ export interface DueReleaseRow {
   volume: string;
   releaseDate: string;
   notifiedStage: 'soon' | 'today' | null;
+}
+
+export interface CoverCheckDueRow {
+  id: number;
+  seriesId: number;
+  seriesName: string;
+  volume: string;
 }
 
 export interface CheckDueSeriesRow {
@@ -382,6 +389,33 @@ export class SeriesReleaseRepository {
         ),
       )
       .orderBy(asc(bookSeries.name));
+  }
+
+  /**
+   * Upcoming volumes without a cover whose own "look for a cover" wait has run out, and that have not
+   * been notified since: not this time it fell due, and not within their own number of days.
+   */
+  listCoverChecksDueForNotification(today: string): Promise<CoverCheckDueRow[]> {
+    const dueOn = sql`(coalesce(${seriesReleases.coverCheckedAt}, ${seriesReleases.createdAt}::date) + ${seriesReleases.coverCheckDays})`;
+    return this.db
+      .select({ id: seriesReleases.id, seriesId: seriesReleases.seriesId, seriesName: bookSeries.name, volume: seriesReleases.volume })
+      .from(seriesReleases)
+      .innerJoin(bookSeries, eq(bookSeries.id, seriesReleases.seriesId))
+      .where(
+        and(
+          eq(seriesReleases.status, 'upcoming'),
+          isNull(seriesReleases.cover),
+          isNotNull(seriesReleases.coverCheckDays),
+          sql`${dueOn} <= ${today}::date`,
+          sql`(${seriesReleases.coverNotifiedAt} is null or ${seriesReleases.coverNotifiedAt} < ${dueOn} or ${seriesReleases.coverNotifiedAt} + ${seriesReleases.coverCheckDays} <= ${today}::date)`,
+        ),
+      )
+      .orderBy(asc(bookSeries.name), asc(seriesReleases.id));
+  }
+
+  async setCoverNotified(ids: number[], day: string): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.update(seriesReleases).set({ coverNotifiedAt: day }).where(inArray(seriesReleases.id, ids));
   }
 
   async setNotifiedStage(id: number, stage: 'soon' | 'today'): Promise<void> {

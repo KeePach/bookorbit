@@ -32,8 +32,8 @@ export interface UpcomingItem {
 export const UPCOMING_TABS = ['upcoming', 'nodate', 'uptodate', 'options'] as const
 export type UpcomingTab = (typeof UPCOMING_TABS)[number]
 
-/** Chips inside the Upcoming tab: the statuses, then the series with a cover to look for. */
-export const UPCOMING_FILTERS = ['all', 'out', 'soon', 'scheduled', 'check', 'cover'] as const
+/** Status chips inside the Upcoming tab. */
+export const UPCOMING_FILTERS = ['all', 'out', 'soon', 'scheduled', 'check'] as const
 export type UpcomingFilter = (typeof UPCOMING_FILTERS)[number]
 
 /** Sort fields per tab, the first being the default. */
@@ -52,7 +52,7 @@ export function defaultOrder(sort: UpcomingSort): 'asc' | 'desc' {
 
 export type UpcomingView = 'grid' | 'list'
 
-const FILTER_KINDS: Record<Exclude<UpcomingFilter, 'all' | 'cover'>, readonly TrackedReleaseKind[]> = {
+const FILTER_KINDS: Record<Exclude<UpcomingFilter, 'all'>, readonly TrackedReleaseKind[]> = {
   out: ['today', 'overdue'],
   soon: ['soon'],
   scheduled: ['scheduled'],
@@ -101,9 +101,7 @@ export function buildUpcomingItems(
 }
 
 export function matchesFilter(item: UpcomingItem, filter: UpcomingFilter): boolean {
-  if (filter === 'all') return true
-  if (filter === 'cover') return item.coverChecks.length > 0
-  return FILTER_KINDS[filter].includes(item.kind)
+  return filter === 'all' || FILTER_KINDS[filter].includes(item.kind)
 }
 
 export interface UpcomingNarrowing {

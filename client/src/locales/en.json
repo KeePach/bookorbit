@@ -16628,8 +16628,7 @@
         "out": "Out",
         "soon": "Soon",
         "scheduled": "Scheduled",
-        "check": "Check due",
-        "cover": "Cover check"
+        "check": "Check due"
       },
       "sort": {
         "label": "Sort by",

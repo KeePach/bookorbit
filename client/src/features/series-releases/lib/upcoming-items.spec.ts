@@ -102,7 +102,7 @@ describe('tabs, chips and narrowing', () => {
   })
 
   it('counts the status chips over the Upcoming tab only', () => {
-    expect(countByFilter(ITEMS)).toEqual({ all: 4, out: 1, soon: 1, scheduled: 1, check: 1, cover: 0 })
+    expect(countByFilter(ITEMS)).toEqual({ all: 4, out: 1, soon: 1, scheduled: 1, check: 1 })
   })
 
   it('narrows by library and by series or volume name', () => {
@@ -146,8 +146,7 @@ describe('cover checks', () => {
 
     expect(card.coverChecks).toEqual([32])
     expect(card.kind).toBe('scheduled')
-    expect(countByFilter([card])).toMatchObject({ cover: 1, scheduled: 1 })
-    expect(countByFilter(ITEMS).cover).toBe(0)
+    expect(countByFilter([card])).toEqual({ all: 1, out: 0, soon: 0, scheduled: 1, check: 0 })
   })
 })
 

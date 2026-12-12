@@ -77,6 +77,7 @@ export const FORK_SCHEMA_DDL: readonly string[] = [
   `ALTER TABLE "series_license_settings" ADD COLUMN IF NOT EXISTS "check_every_days" integer DEFAULT 30 NOT NULL`,
   `ALTER TABLE "series_releases" ADD COLUMN IF NOT EXISTS "cover_check_days" integer`,
   `ALTER TABLE "series_releases" ADD COLUMN IF NOT EXISTS "cover_checked_at" date`,
+  `ALTER TABLE "series_releases" ADD COLUMN IF NOT EXISTS "cover_notified_at" date`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_custom_css" text DEFAULT '' NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_fullscreen_reading_fixes" boolean DEFAULT false NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_title_page" varchar(8) DEFAULT 'auto' NOT NULL`,

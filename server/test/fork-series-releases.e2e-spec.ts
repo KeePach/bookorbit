@@ -156,6 +156,21 @@ describe('Fork: upcoming volume statuses (e2e)', () => {
       expect((checked.json() as { coverCheckedAt: string }).coverCheckedAt).not.toBe('2026-01-01');
       expect((await call('PATCH', `/series/${coversId}/releases/${volume.id}`, { coverCheckDays: 0 })).statusCode).toBe(400);
 
+      // Due once its own wait has run out; notified once, then again only after its own days.
+      await ctx.db
+        .update(schema.seriesReleases)
+        .set({ coverCheckedAt: '2026-01-01', coverNotifiedAt: null })
+        .where(eq(schema.seriesReleases.id, volume.id));
+      const repo = ctx.app.get(SeriesReleaseRepository);
+      expect((await repo.listCoverChecksDueForNotification('2026-01-14')).map((row) => row.id)).not.toContain(volume.id);
+      expect((await repo.listCoverChecksDueForNotification('2026-01-15')).map((row) => row.id)).toContain(volume.id);
+      await repo.setCoverNotified([volume.id], '2026-01-15');
+      expect((await repo.listCoverChecksDueForNotification('2026-01-20')).map((row) => row.id)).not.toContain(volume.id);
+      expect((await repo.listCoverChecksDueForNotification('2026-01-29')).map((row) => row.id)).toContain(volume.id);
+      await ctx.db.update(schema.seriesReleases).set({ cover: 'https://img.example/8.jpg' }).where(eq(schema.seriesReleases.id, volume.id));
+      expect((await repo.listCoverChecksDueForNotification('2026-03-01')).map((row) => row.id)).not.toContain(volume.id);
+      await ctx.db.update(schema.seriesReleases).set({ cover: null }).where(eq(schema.seriesReleases.id, volume.id));
+
       const { entry } = await overviewEntry(coversId);
       expect(entry?.releases.find((release) => release.id === volume.id)).toMatchObject({ coverCheckDays: 14 });
     },
