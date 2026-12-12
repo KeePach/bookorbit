@@ -1,0 +1,149 @@
+import { randomUUID } from 'crypto';
+
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { SeriesReleasesOverviewResponse, SeriesReleasesResponse } from '@bookorbit/types';
+
+import * as schema from '../src/db/schema';
+import { SeriesReleaseRepository } from '../src/modules/series-release/series-release.repository';
+import {
+  authHeader,
+  closeMetadataWriteE2EContext,
+  createLibraryWithFolder,
+  createMetadataWriteE2EContext,
+  type CreatedLibrary,
+  type MetadataWriteE2EContext,
+} from './e2e/metadata-write/metadata-write-harness';
+
+const TIMEOUT_MS = 120_000;
+
+/**
+ * The release statuses as the server reports them: a tracked series nobody has worked on is not
+ * started ("No date"), a Got it starts it and counts as a check ("Up to date"), volumes need a date,
+ * and the check interval is a setting the reminders follow.
+ */
+describe('Fork: upcoming volume statuses (e2e)', () => {
+  let ctx: MetadataWriteE2EContext;
+  let library: CreatedLibrary;
+  let seriesId: number;
+  let newSeriesId: number;
+  const runId = randomUUID().slice(0, 8);
+
+  async function addSeries(name: string): Promise<number> {
+    const [series] = await ctx.db
+      .insert(schema.bookSeries)
+      .values({ name: `${name} ${runId}`, normalizedName: `${name.toLowerCase()} ${runId}` })
+      .returning();
+    const [book] = await ctx.db
+      .insert(schema.books)
+      .values({ libraryId: library.libraryId, libraryFolderId: library.libraryFolderId, folderPath: `${library.folderPath}/${name}-1.cbz` })
+      .returning({ id: schema.books.id });
+    await ctx.db.insert(schema.bookMetadata).values({ bookId: book.id, title: `${name} 1` });
+    await ctx.db.insert(schema.bookSeriesMemberships).values({ bookId: book.id, seriesId: series.id, seriesIndex: '1' });
+    return series.id;
+  }
+
+  function call(method: 'GET' | 'PATCH' | 'POST', url: string, payload?: unknown) {
+    return ctx.app.inject({ method, url: `/api/v1${url}`, headers: authHeader(ctx.adminToken), payload: payload as never });
+  }
+
+  async function overviewEntry(id: number) {
+    const response = await call('GET', '/series-releases/overview');
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as SeriesReleasesOverviewResponse;
+    return { body, entry: body.series.find((entry) => entry.seriesId === id) };
+  }
+
+  beforeAll(async () => {
+    ctx = await createMetadataWriteE2EContext();
+    library = await createLibraryWithFolder(ctx, { name: `Release statuses e2e ${runId}`, mode: 'book_per_file' });
+    seriesId = await addSeries('Tracked');
+    newSeriesId = await addSeries('Untouched');
+    // The setting is one row for the whole server: start from the default whatever ran before.
+    await call('PATCH', '/series-releases/licensing', { checkEveryDays: 30 });
+  }, TIMEOUT_MS);
+
+  afterAll(async () => {
+    if (ctx) {
+      await call('PATCH', '/series-releases/licensing', { checkEveryDays: 30 });
+      await closeMetadataWriteE2EContext(ctx);
+    }
+  });
+
+  it(
+    'starts tracking without a volume and reports the series as not started',
+    async () => {
+      for (const id of [seriesId, newSeriesId]) {
+        const started = await call('PATCH', `/series/${id}/release-tracking`, { tracking: true });
+        expect(started.statusCode).toBe(200);
+        expect(started.json()).toMatchObject({ tracking: true, started: false });
+      }
+
+      const { body, entry } = await overviewEntry(seriesId);
+      expect(body.checkEveryDays).toBe(30);
+      expect(entry).toMatchObject({ started: false, releases: [] });
+      expect(entry?.trackedSince).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'refuses a volume without a date, and a date cleared later',
+    async () => {
+      const undated = await call('POST', `/series/${seriesId}/releases`, { volume: 'Vol. 6' });
+      expect(undated.statusCode).toBe(400);
+
+      const dated = await call('POST', `/series/${seriesId}/releases`, { volume: 'Vol. 6', releaseDate: '2026-10-07' });
+      expect(dated.statusCode).toBe(201);
+      const cleared = await call('PATCH', `/series/${seriesId}/releases/${(dated.json() as { id: number }).id}`, { releaseDate: null });
+      expect(cleared.statusCode).toBe(400);
+
+      const { entry } = await overviewEntry(seriesId);
+      expect(entry).toMatchObject({ started: false, releases: [{ volume: 'Vol. 6', releaseDate: '2026-10-07' }] });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'closes a volume on Got it without opening a next one, and starts the series',
+    async () => {
+      const { entry } = await overviewEntry(seriesId);
+      const releaseId = entry!.releases[0].id;
+
+      const collected = await call('POST', `/series/${seriesId}/releases/${releaseId}/collect`);
+      expect(collected.statusCode).toBe(200);
+      expect(collected.json()).toMatchObject({ collected: { status: 'collected' }, next: null });
+
+      const after = await overviewEntry(seriesId);
+      expect(after.entry).toMatchObject({ started: true, releases: [] });
+      const page = (await call('GET', `/series/${seriesId}/releases`)).json() as SeriesReleasesResponse;
+      expect(page.tracking).toMatchObject({ tracking: true, started: true });
+      expect(page.checkEveryDays).toBe(30);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'keeps the check interval setting, refuses one out of range, and reminds only started series',
+    async () => {
+      const saved = await call('PATCH', '/series-releases/licensing', { checkEveryDays: 10 });
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json()).toMatchObject({ settings: { checkEveryDays: 10 } });
+      expect((await call('PATCH', '/series-releases/licensing', { checkEveryDays: 0 })).statusCode).toBe(400);
+      expect((await overviewEntry(seriesId)).body.checkEveryDays).toBe(10);
+
+      // Both series were last looked at long ago; only the started one is due for a reminder.
+      await ctx.db.update(schema.seriesReleaseTracking).set({ checkedAt: '2026-01-01' }).where(eq(schema.seriesReleaseTracking.seriesId, seriesId));
+      await ctx.db
+        .update(schema.seriesReleaseTracking)
+        .set({ createdAt: new Date('2026-01-01T00:00:00Z') })
+        .where(eq(schema.seriesReleaseTracking.seriesId, newSeriesId));
+      const due = await ctx.app.get(SeriesReleaseRepository).listCheckDueForNotification('2026-06-01');
+      const ids = due.map((row) => row.seriesId);
+      expect(ids).toContain(seriesId);
+      expect(ids).not.toContain(newSeriesId);
+    },
+    TIMEOUT_MS,
+  );
+});

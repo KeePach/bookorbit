@@ -27,22 +27,22 @@ const props = withDefaults(
 
 const { t } = useI18n()
 
-const { badge, kind } = useTrackedRelease(
+const { status, kind } = useTrackedRelease(
   () => [props.seriesId, ...(props.seriesIds ?? []), ...bookSeriesIds(props.book)],
   () => props.now,
 )
 
 const label = computed(() => {
-  const value = badge.value
+  const releaseDate = status.value?.anchor?.releaseDate ?? null
   switch (kind.value) {
     case 'today':
       return t('seriesReleases.badge.today')
     case 'overdue':
       return t('seriesReleases.badge.out')
     case 'soon':
-      return t('seriesReleases.badge.inDays', { count: daysUntil(value!.releaseDate, props.now) ?? 0 })
+      return t('seriesReleases.badge.inDays', { count: daysUntil(releaseDate, props.now) ?? 0 })
     case 'scheduled': {
-      const day = value!.releaseDate ? parseLocalDay(value!.releaseDate) : null
+      const day = releaseDate ? parseLocalDay(releaseDate) : null
       return day ? formatDate(day, { month: 'short', day: 'numeric' }) : ''
     }
     case 'check':
@@ -62,8 +62,18 @@ const chip = computed(() => (kind.value ? chipStyle(kind.value, looks.value[kind
 const overlay = computed(() => (kind.value ? overlayTextStyle(kind.value, looks.value[kind.value]) : null))
 
 const title = computed(() => {
-  if (kind.value === 'finished') return t('seriesReleases.finishedNote')
-  return badge.value ? t('seriesReleases.badge.title', { count: badge.value.count }) : undefined
+  switch (kind.value) {
+    case 'finished':
+      return t('seriesReleases.finishedNote')
+    case 'undated':
+      return t('seriesReleases.badge.titleNew')
+    case 'caughtUp':
+      return t('seriesReleases.badge.titleUpToDate', { count: Math.max(status.value?.checkInDays ?? 0, 0) })
+    case 'check':
+      return t('seriesReleases.checkDue')
+    default:
+      return status.value ? t('seriesReleases.badge.title', { count: status.value.count }) : undefined
+  }
 })
 </script>
 

@@ -67,6 +67,7 @@ function makeService(options: { visible?: number[]; editable?: number[]; seriesL
     listOpenForSeries: vi.fn().mockResolvedValue([]),
     listSeriesFacts: vi.fn().mockResolvedValue(new Map()),
     findCover: vi.fn().mockResolvedValue(null),
+    hasHistory: vi.fn().mockResolvedValue(false),
   };
   const seriesRepo = {
     // Series 3 lives in `seriesLibraries`; every other id does not exist.
@@ -80,13 +81,13 @@ function makeService(options: { visible?: number[]; editable?: number[]; seriesL
     findAccessibleLibraryIds: vi.fn().mockResolvedValue(visible),
     findEditableLibraryIds: vi.fn().mockResolvedValue(editable),
   };
-  const licenseRepo = { findForSeries: vi.fn().mockResolvedValue(null) };
+  const licenseRepo = { findForSeries: vi.fn().mockResolvedValue(null), getCheckEveryDays: vi.fn().mockResolvedValue(30) };
   const service = new SeriesReleaseService(releaseRepo as never, seriesRepo as never, libraryService as never, licenseRepo as never);
   return { service, releaseRepo, seriesRepo, libraryService, licenseRepo };
 }
 
 function createDto(overrides?: Partial<CreateSeriesReleaseDto>): CreateSeriesReleaseDto {
-  return { volume: '6', ...overrides } as CreateSeriesReleaseDto;
+  return { volume: '6', releaseDate: '2026-12-19', ...overrides } as CreateSeriesReleaseDto;
 }
 
 describe('SeriesReleaseService', () => {
@@ -108,9 +109,20 @@ describe('SeriesReleaseService', () => {
       const result = await service.get(makeUser(), 3);
 
       expect(releaseRepo.listByStatus).toHaveBeenCalledWith(3, 'upcoming');
-      expect(result.tracking).toEqual({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: null });
+      expect(result.tracking).toEqual({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: null, started: true });
       expect(result.releases).toEqual([toSeriesRelease(makeRow())]);
       expect(result.canEdit).toBe(true);
+      expect(result.checkEveryDays).toBe(30);
+    });
+
+    it('reads a tracked series nobody worked on yet as not started, and one with a collected volume as started', async () => {
+      const { service, releaseRepo } = makeService();
+      releaseRepo.findTracking.mockResolvedValue(makeTrackingRow());
+      expect((await service.get(makeUser(), 3)).tracking.started).toBe(false);
+
+      releaseRepo.hasHistory.mockResolvedValue(true);
+      expect((await service.get(makeUser(), 3)).tracking.started).toBe(true);
+      expect(releaseRepo.hasHistory).toHaveBeenCalledWith(3);
     });
 
     it('reports an untracked series and a read-only caller', async () => {
@@ -118,7 +130,7 @@ describe('SeriesReleaseService', () => {
 
       const result = await service.get(makeUser(), 3);
 
-      expect(result.tracking).toEqual({ seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null });
+      expect(result.tracking).toEqual({ seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null, started: false });
       expect(result.canEdit).toBe(false);
     });
 
@@ -180,6 +192,16 @@ describe('SeriesReleaseService', () => {
       expect(releaseRepo.insert).not.toHaveBeenCalled();
     });
 
+    it('needs a release date', async () => {
+      const { service, releaseRepo } = makeService();
+
+      await expect(service.create(makeUser(), 3, createDto({ releaseDate: undefined }))).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.create(makeUser(), 3, createDto({ releaseDate: null }))).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.create(makeUser(), 3, createDto({ releaseDate: '  ' }))).rejects.toBeInstanceOf(BadRequestException);
+      expect(releaseRepo.insert).not.toHaveBeenCalled();
+      expect(releaseRepo.upsertTracking).not.toHaveBeenCalled();
+    });
+
     it('answers a conflict when the volume is already upcoming', async () => {
       const { service, releaseRepo } = makeService();
       releaseRepo.insert.mockResolvedValue(null);
@@ -200,9 +222,17 @@ describe('SeriesReleaseService', () => {
     it('changes only what was sent and clears a field with null', async () => {
       const { service, releaseRepo } = makeService();
 
-      await service.update(makeUser(), 3, 1, { releaseDate: null, note: 'moved' });
+      await service.update(makeUser(), 3, 1, { releaseDate: '2027-01-12', note: null });
 
-      expect(releaseRepo.update).toHaveBeenCalledWith(3, 1, { releaseDate: null, note: 'moved' });
+      expect(releaseRepo.update).toHaveBeenCalledWith(3, 1, { releaseDate: '2027-01-12', note: null });
+    });
+
+    it('refuses to clear the date', async () => {
+      const { service, releaseRepo } = makeService();
+
+      await expect(service.update(makeUser(), 3, 1, { releaseDate: null })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.update(makeUser(), 3, 1, { releaseDate: '' })).rejects.toBeInstanceOf(BadRequestException);
+      expect(releaseRepo.update).not.toHaveBeenCalled();
     });
 
     it('returns the entry as it is when nothing was sent', async () => {
@@ -236,42 +266,17 @@ describe('SeriesReleaseService', () => {
   });
 
   describe('collect', () => {
-    it('closes the volume and opens the next one with no date, checked today', async () => {
+    it('closes the volume, opens no next one and counts the day as a check', async () => {
       const { service, releaseRepo } = makeService();
       releaseRepo.findById.mockResolvedValue(makeRow({ volume: 'Vol. 6' }));
-      releaseRepo.collect.mockResolvedValue({
-        collected: makeRow({ status: 'collected' }),
-        next: makeRow({ id: 2, volume: 'Vol. 7', releaseDate: null }),
-      });
+      releaseRepo.collect.mockResolvedValue({ collected: makeRow({ status: 'collected' }), next: null });
 
       const result = await service.collect(makeUser(), 3, 1);
 
-      expect(releaseRepo.collect).toHaveBeenCalledWith(3, 1, {
-        volume: 'Vol. 7',
-        releaseDate: null,
-        note: null,
-        cover: null,
-        createdBy: 7,
-      });
+      expect(releaseRepo.collect).toHaveBeenCalledWith(3, 1, null);
       expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { checkedAt: '2026-11-14' });
       expect(result.collected.status).toBe('collected');
-      expect(result.next?.volume).toBe('Vol. 7');
-    });
-
-    it('opens no next volume when the series is finished or the label has no number', async () => {
-      const finished = makeService();
-      finished.releaseRepo.findTracking.mockResolvedValue(makeTrackingRow({ finished: true }));
-      finished.releaseRepo.collect.mockResolvedValue({ collected: makeRow({ status: 'collected' }), next: null });
-      const done = await finished.service.collect(makeUser(), 3, 1);
-      expect(finished.releaseRepo.collect).toHaveBeenCalledWith(3, 1, null);
-      expect(done.next).toBeNull();
-      expect(finished.releaseRepo.upsertTracking).not.toHaveBeenCalled();
-
-      const special = makeService();
-      special.releaseRepo.findById.mockResolvedValue(makeRow({ volume: 'Special' }));
-      special.releaseRepo.collect.mockResolvedValue({ collected: makeRow({ status: 'collected' }), next: null });
-      await special.service.collect(makeUser(), 3, 1);
-      expect(special.releaseRepo.collect).toHaveBeenCalledWith(3, 1, null);
+      expect(result.next).toBeNull();
     });
 
     it('refuses a volume that is not upcoming', async () => {
@@ -306,13 +311,15 @@ describe('SeriesReleaseService', () => {
       const result = await service.updateTracking(makeUser(), 3, { finished: true, checkedToday: true });
 
       expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { finished: true, checkedAt: '2026-11-14' });
-      expect(result).toMatchObject({ tracking: true, finished: true, checkedAt: '2026-11-14' });
+      expect(result).toMatchObject({ tracking: true, finished: true, checkedAt: '2026-11-14', started: true });
     });
 
     it('starts following with no other change, and changes nothing for an empty request', async () => {
       const { service, releaseRepo } = makeService();
-      await service.updateTracking(makeUser(), 3, { tracking: true });
+      const started = await service.updateTracking(makeUser(), 3, { tracking: true });
       expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, {});
+      // Nothing worked on yet: the series is in the "No date" status.
+      expect(started.started).toBe(false);
 
       releaseRepo.upsertTracking.mockClear();
       await service.updateTracking(makeUser(), 3, {});
@@ -362,9 +369,10 @@ describe('SeriesReleaseService', () => {
             checked: '2026-11-01',
           },
           { title: 'No id', volume: '2' },
-          { sid: '3', title: 'Again', volume: '6' },
+          { sid: '3', title: 'Again', volume: '6', date: '2026-12-19' },
           { sid: 3, title: 'Empty' },
           { sid: 99, title: 'Elsewhere', volume: '1' },
+          { sid: 3, title: 'Undated', volume: '9' },
         ],
       });
 
@@ -374,6 +382,7 @@ describe('SeriesReleaseService', () => {
         { key: 'Again', reason: 'already_listed' },
         { key: 'Empty', reason: 'no_volume' },
         { key: 'Elsewhere', reason: 'series_not_editable' },
+        { key: 'Undated', reason: 'no_date' },
       ]);
       expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({
         seriesId: 3,
@@ -388,21 +397,28 @@ describe('SeriesReleaseService', () => {
     it('treats a link in the note as the series store link, as the script allowed', async () => {
       const { service, releaseRepo } = makeService();
 
-      await service.importEntries(makeUser(), { entries: [{ sid: 3, volume: '6', note: 'https://store.example/6' }] });
+      await service.importEntries(makeUser(), { entries: [{ sid: 3, volume: '6', date: '2026-12-19', note: 'https://store.example/6' }] });
 
       expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(3, { finished: false, storeUrl: 'https://store.example/6' });
       expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({ note: null });
     });
 
-    it('drops an invalid date or cover instead of failing the entry', async () => {
+    it('drops an invalid cover instead of failing the entry, and skips the volume of an entry without a real date', async () => {
       const { service, releaseRepo } = makeService();
 
       const result = await service.importEntries(makeUser(), {
-        entries: [{ sid: 3, volume: '6', date: '12/19/2026', cover: 'javascript:alert(1)' }],
+        entries: [
+          { sid: 3, volume: '6', date: '2026-12-19', cover: 'javascript:alert(1)' },
+          { sid: 3, title: 'Bad date', volume: '7', date: '12/19/2026' },
+        ],
       });
 
       expect(result.imported).toBe(1);
-      expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({ releaseDate: null, cover: null });
+      expect(result.skipped).toEqual([{ key: 'Bad date', reason: 'no_date' }]);
+      expect(releaseRepo.insert).toHaveBeenCalledTimes(1);
+      expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({ releaseDate: '2026-12-19', cover: null });
+      // The series is still tracked, so it shows as "No date".
+      expect(releaseRepo.upsertTracking).toHaveBeenCalledTimes(2);
     });
 
     it('records a finished series without adding a volume', async () => {
@@ -444,9 +460,9 @@ describe('SeriesReleaseService', () => {
     it('groups the open volumes under their series, nearest date first, undated series last', async () => {
       const { service, releaseRepo } = makeService();
       releaseRepo.listTracked.mockResolvedValue([
-        { seriesId: 3, name: 'Beta', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW },
-        { seriesId: 5, name: 'Alpha', finished: false, checkedAt: null, storeUrl: 'https://store.example/alpha', createdAt: NOW },
-        { seriesId: 8, name: 'Gamma', finished: true, checkedAt: '2026-10-01', storeUrl: null, createdAt: NOW },
+        { seriesId: 3, name: 'Beta', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW, hasHistory: false },
+        { seriesId: 5, name: 'Alpha', finished: false, checkedAt: null, storeUrl: 'https://store.example/alpha', createdAt: NOW, hasHistory: false },
+        { seriesId: 8, name: 'Gamma', finished: true, checkedAt: null, storeUrl: null, createdAt: NOW, hasHistory: true },
       ]);
       releaseRepo.listOpenForSeries.mockResolvedValue([
         makeRow({ id: 1, seriesId: 3, volume: '6', releaseDate: '2026-12-19' }),
@@ -462,11 +478,16 @@ describe('SeriesReleaseService', () => {
       expect(result.series[1]).toMatchObject({
         name: 'Alpha',
         checkedAt: '2026-11-14',
+        trackedSince: '2026-11-14',
         storeUrl: 'https://store.example/alpha',
         releases: [{ volume: '2' }],
+        started: false,
       });
-      expect(result.series[2].releases).toEqual([]);
+      // Marked checked, or a volume collected: started.
+      expect(result.series[0].started).toBe(true);
+      expect(result.series[2]).toMatchObject({ started: true, releases: [] });
       expect(result.series[0].releases[0]).not.toHaveProperty('cover');
+      expect(result.checkEveryDays).toBe(30);
     });
 
     it('passes content filters for ordinary users and none for superusers', async () => {
@@ -483,7 +504,7 @@ describe('SeriesReleaseService', () => {
       const { service, releaseRepo, libraryService } = makeService();
       libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
 
-      await expect(service.overview(makeUser())).resolves.toEqual({ series: [] });
+      await expect(service.overview(makeUser())).resolves.toEqual({ series: [], checkEveryDays: 30 });
       expect(releaseRepo.listTracked).not.toHaveBeenCalled();
     });
 
@@ -491,8 +512,8 @@ describe('SeriesReleaseService', () => {
       const { service, releaseRepo } = makeService();
       const edited = new Date('2026-11-10T12:00:00Z');
       releaseRepo.listTracked.mockResolvedValue([
-        { seriesId: 3, name: 'Beta', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW },
-        { seriesId: 5, name: 'Alpha', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW },
+        { seriesId: 3, name: 'Beta', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW, hasHistory: false },
+        { seriesId: 5, name: 'Alpha', finished: false, checkedAt: '2026-11-01', storeUrl: null, createdAt: NOW, hasHistory: false },
       ]);
       releaseRepo.listOpenForSeries.mockResolvedValue([
         { id: 1, seriesId: 3, volume: '6', releaseDate: '2026-12-19', note: null, hasCover: true, updatedAt: edited },
@@ -547,7 +568,14 @@ describe('SeriesReleaseService', () => {
 
 describe('toSeriesReleaseTracking', () => {
   it('reads an absent row as not tracked', () => {
-    expect(toSeriesReleaseTracking(3, null)).toEqual({ seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null });
+    expect(toSeriesReleaseTracking(3, null)).toEqual({
+      seriesId: 3,
+      tracking: false,
+      finished: false,
+      checkedAt: null,
+      storeUrl: null,
+      started: false,
+    });
   });
 
   it('counts the day tracking started as a check, so the reminder waits its full interval', () => {
@@ -557,7 +585,9 @@ describe('toSeriesReleaseTracking', () => {
       finished: false,
       checkedAt: '2026-11-14',
       storeUrl: null,
+      started: false,
     });
-    expect(toSeriesReleaseTracking(3, makeTrackingRow({ checkedAt: '2026-11-01' })).checkedAt).toBe('2026-11-01');
+    expect(toSeriesReleaseTracking(3, makeTrackingRow({ checkedAt: '2026-11-01' }))).toMatchObject({ checkedAt: '2026-11-01', started: true });
+    expect(toSeriesReleaseTracking(3, makeTrackingRow(), true).started).toBe(true);
   });
 });

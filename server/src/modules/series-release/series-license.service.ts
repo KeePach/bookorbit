@@ -3,7 +3,13 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import * as zlib from 'node:zlib';
 
-import type { SeriesLicense, SeriesLicenseOverride, SeriesLicensingOverview } from '@bookorbit/types';
+import {
+  SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT,
+  type SeriesLicense,
+  type SeriesLicenseOverride,
+  type SeriesLicensingOverview,
+  type SeriesLicensingSettingsUpdate,
+} from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import type { SeriesLicenseRow } from '../../db/schema';
@@ -50,7 +56,10 @@ export class SeriesLicenseService {
   async overview(): Promise<SeriesLicensingOverview> {
     const settings = await this.licenseRepo.getSettings();
     return {
-      settings: { libraryIds: settings?.libraryIds ?? [] },
+      settings: {
+        libraryIds: settings?.libraryIds ?? [],
+        checkEveryDays: settings?.checkEveryDays ?? SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT,
+      },
       status: {
         running: this.running !== null,
         progressLines: this.running?.lines ?? null,
@@ -62,8 +71,10 @@ export class SeriesLicenseService {
     };
   }
 
-  async setLibraries(libraryIds: number[]): Promise<SeriesLicensingOverview> {
-    await this.licenseRepo.saveLibraries([...new Set(libraryIds)]);
+  /** Saves whichever settings were sent: the libraries to check, the days between release checks. */
+  async updateSettings(update: SeriesLicensingSettingsUpdate): Promise<SeriesLicensingOverview> {
+    if (update.libraryIds !== undefined) await this.licenseRepo.saveLibraries([...new Set(update.libraryIds)]);
+    if (update.checkEveryDays !== undefined) await this.licenseRepo.saveCheckEveryDays(update.checkEveryDays);
     return this.overview();
   }
 

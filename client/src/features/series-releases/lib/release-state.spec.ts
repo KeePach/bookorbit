@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CHECK_EVERY_DAYS, daysUntil, isCheckDue, parseLocalDay, releaseState, seriesBadge, trackedKind } from './release-state'
+import { CHECK_EVERY_DAYS, datedReleases, daysUntil, isCheckDue, parseLocalDay, releaseState, seriesStatus, trackedKind } from './release-state'
 
 const NOW = new Date(2026, 10, 14, 15, 30)
 
@@ -39,81 +39,78 @@ describe('releaseState', () => {
   })
 })
 
-describe('isCheckDue', () => {
-  const tracked = { tracking: true, finished: false }
+describe('seriesStatus', () => {
+  const base = { finished: false, checkedAt: '2026-11-10', started: true }
+  const volume = (id: number, releaseDate: string | null) => ({ id, volume: String(id), releaseDate, note: null })
 
-  it('is due when a volume has no date and nobody looked for long enough', () => {
-    expect(isCheckDue({ ...tracked, checkedAt: null }, [{ releaseDate: null }], NOW)).toBe(true)
-    expect(isCheckDue({ ...tracked, checkedAt: '2026-10-01' }, [{ releaseDate: null }], NOW)).toBe(true)
+  it('waits on the oldest dated volume, whatever else is listed', () => {
+    const status = seriesStatus({ ...base, releases: [volume(7, '2027-01-12'), volume(3, '2026-10-07'), volume(9, null)] }, NOW)
+    expect(status).toMatchObject({ kind: 'overdue', anchor: { id: 3 }, count: 2, checkInDays: null })
+    expect(seriesStatus({ ...base, releases: [volume(6, '2026-11-20')] }, NOW).kind).toBe('soon')
+    expect(seriesStatus({ ...base, releases: [volume(6, '2026-11-14')] }, NOW).kind).toBe('today')
+    expect(seriesStatus({ ...base, releases: [volume(6, '2027-06-15')] }, NOW).kind).toBe('scheduled')
   })
 
-  it('is not due right after a check, or when every date is known', () => {
-    expect(isCheckDue({ ...tracked, checkedAt: '2026-11-10' }, [{ releaseDate: null }], NOW)).toBe(false)
-    expect(isCheckDue({ ...tracked, checkedAt: null }, [{ releaseDate: '2026-12-19' }], NOW)).toBe(false)
-    expect(isCheckDue({ ...tracked, checkedAt: null }, [], NOW)).toBe(true)
-    expect(isCheckDue({ ...tracked, checkedAt: '2026-11-10' }, [], NOW)).toBe(false)
+  it('is No date while nobody has worked on the series, even with an old undated volume', () => {
+    expect(seriesStatus({ ...base, started: false, checkedAt: '2026-01-01', releases: [] }, NOW).kind).toBe('undated')
+    expect(seriesStatus({ ...base, started: false, releases: [volume(2, null)] }, NOW)).toMatchObject({ kind: 'undated', anchor: null, count: 0 })
   })
 
-  it('counts the interval in whole days', () => {
-    const exactly = new Date(2026, 10, 14 - CHECK_EVERY_DAYS)
-    const checkedAt = `${exactly.getFullYear()}-${String(exactly.getMonth() + 1).padStart(2, '0')}-${String(exactly.getDate()).padStart(2, '0')}`
-    expect(isCheckDue({ ...tracked, checkedAt }, [{ releaseDate: null }], NOW)).toBe(true)
+  it('is Up to date after a Got it or Checked today, then Check due once the interval has passed', () => {
+    expect(seriesStatus({ ...base, releases: [] }, NOW)).toMatchObject({ kind: 'caughtUp', checkInDays: 26 })
+    expect(seriesStatus({ ...base, checkedAt: '2026-10-16', releases: [] }, NOW)).toMatchObject({ kind: 'caughtUp', checkInDays: 1 })
+    expect(seriesStatus({ ...base, checkedAt: '2026-10-15', releases: [] }, NOW)).toMatchObject({ kind: 'check', checkInDays: 0 })
+    expect(seriesStatus({ ...base, checkedAt: '2026-01-01', releases: [volume(2, null)] }, NOW).kind).toBe('check')
   })
 
-  it('is never due for a series that is not followed or has no more volumes', () => {
-    expect(isCheckDue({ tracking: false, finished: false, checkedAt: null }, [{ releaseDate: null }], NOW)).toBe(false)
-    expect(isCheckDue({ tracking: true, finished: true, checkedAt: null }, [{ releaseDate: null }], NOW)).toBe(false)
+  it('follows the check interval it is given', () => {
+    expect(seriesStatus({ ...base, releases: [] }, NOW, 4).kind).toBe('check')
+    expect(seriesStatus({ ...base, releases: [] }, NOW, 5)).toMatchObject({ kind: 'caughtUp', checkInDays: 1 })
+  })
+
+  it('counts an answer from an older server, with no started flag, as started', () => {
+    expect(seriesStatus({ finished: false, checkedAt: '2026-11-10', releases: [] }, NOW).kind).toBe('caughtUp')
+  })
+
+  it('is finished when no more volumes are expected and nothing dated waits', () => {
+    expect(seriesStatus({ ...base, finished: true, releases: [] }, NOW).kind).toBe('finished')
+    expect(seriesStatus({ ...base, finished: true, started: false, releases: [volume(2, null)] }, NOW).kind).toBe('finished')
+    expect(seriesStatus({ ...base, finished: true, releases: [volume(2, '2026-12-19')] }, NOW).kind).toBe('scheduled')
   })
 })
 
-describe('seriesBadge', () => {
-  const series = {
-    seriesId: 3,
-    name: 'Aki Sora',
-    finished: false,
-    checkedAt: '2026-11-10',
-    releases: [
-      { id: 1, volume: '6', releaseDate: '2026-11-20', note: null },
-      { id: 2, volume: '7', releaseDate: null, note: null },
-    ],
-  }
+describe('datedReleases', () => {
+  it('keeps the dated volumes, oldest first', () => {
+    const list = [{ releaseDate: '2027-01-12' }, { releaseDate: null }, { releaseDate: '2026-10-07' }]
+    expect(datedReleases(list).map((release) => release.releaseDate)).toEqual(['2026-10-07', '2027-01-12'])
+  })
+})
 
-  it('describes the nearest volume and counts the rest', () => {
-    expect(seriesBadge(series, NOW)).toEqual({ state: 'soon', releaseDate: '2026-11-20', count: 2, checkDue: false })
+describe('isCheckDue', () => {
+  const tracked = { tracking: true, finished: false, started: true }
+
+  it('is due once an Up to date series has waited the whole interval', () => {
+    expect(isCheckDue({ ...tracked, checkedAt: '2026-10-01' }, [], NOW)).toBe(true)
+    const exactly = new Date(2026, 10, 14 - CHECK_EVERY_DAYS)
+    const checkedAt = `${exactly.getFullYear()}-${String(exactly.getMonth() + 1).padStart(2, '0')}-${String(exactly.getDate()).padStart(2, '0')}`
+    expect(isCheckDue({ ...tracked, checkedAt }, [], NOW)).toBe(true)
   })
 
-  it('asks for a check when no date is known and nobody looked for a while', () => {
-    const stale = { ...series, checkedAt: '2026-01-01', releases: [{ id: 2, volume: '7', releaseDate: null, note: null }] }
-    expect(seriesBadge(stale, NOW)).toMatchObject({ state: 'undated', checkDue: true })
+  it('is not due right after a check, with a dated volume waiting, or before anything was done', () => {
+    expect(isCheckDue({ ...tracked, checkedAt: '2026-11-10' }, [], NOW)).toBe(false)
+    expect(isCheckDue({ ...tracked, checkedAt: '2026-01-01' }, [{ releaseDate: '2026-12-19' }], NOW)).toBe(false)
+    expect(isCheckDue({ ...tracked, started: false, checkedAt: '2026-01-01' }, [], NOW)).toBe(false)
   })
 
-  it('treats a tracked series with no volumes listed as waiting on a date', () => {
-    expect(seriesBadge({ ...series, releases: [] }, NOW)).toEqual({ state: 'undated', releaseDate: null, count: 0, checkDue: false })
-    expect(seriesBadge({ ...series, checkedAt: '2026-01-01', releases: [] }, NOW)).toMatchObject({ state: 'undated', checkDue: true })
-  })
-
-  it('shows nothing for a finished series with no volumes listed', () => {
-    expect(seriesBadge({ ...series, finished: true, releases: [] }, NOW)).toBeNull()
+  it('is never due for a series that is not followed or has no more volumes', () => {
+    expect(isCheckDue({ ...tracked, tracking: false, checkedAt: '2026-01-01' }, [], NOW)).toBe(false)
+    expect(isCheckDue({ ...tracked, finished: true, checkedAt: '2026-01-01' }, [], NOW)).toBe(false)
   })
 })
 
 describe('trackedKind', () => {
-  const series = { seriesId: 3, name: 'Aki Sora', finished: false, checkedAt: '2026-11-10', releases: [] }
-  const undated = { id: 2, volume: '7', releaseDate: null, note: null }
-
-  it('follows the nearest volume', () => {
-    expect(trackedKind({ ...series, releases: [{ ...undated, releaseDate: '2026-11-20' }] }, NOW)).toBe('soon')
-    expect(trackedKind({ ...series, releases: [undated] }, NOW)).toBe('undated')
-    expect(trackedKind({ ...series, checkedAt: '2026-01-01', releases: [undated] }, NOW)).toBe('check')
-  })
-
-  it('is up to date with nothing listed, until a check is due', () => {
-    expect(trackedKind(series, NOW)).toBe('caughtUp')
-    expect(trackedKind({ ...series, checkedAt: '2026-01-01' }, NOW)).toBe('check')
-  })
-
-  it('is finished when no more volumes are expected and none is listed', () => {
-    expect(trackedKind({ ...series, finished: true }, NOW)).toBe('finished')
-    expect(trackedKind({ ...series, finished: true, releases: [undated] }, NOW)).toBe('undated')
+  it('is the kind of the series status', () => {
+    expect(trackedKind({ finished: false, checkedAt: '2026-11-10', started: false, releases: [] }, NOW)).toBe('undated')
+    expect(trackedKind({ finished: false, checkedAt: '2026-11-10', releases: [{ releaseDate: '2026-11-20' }] }, NOW)).toBe('soon')
   })
 })

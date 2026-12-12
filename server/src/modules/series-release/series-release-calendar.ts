@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 
-import type { SeriesReleaseOverviewSeries } from '@bookorbit/types';
+import { SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT, type SeriesReleaseOverviewSeries } from '@bookorbit/types';
 
-/** Days between "look for a release date" reminders; matches the client's CHECK_EVERY_DAYS. */
-export const CALENDAR_CHECK_EVERY_DAYS = 30;
+/** Days between "look for a release date" reminders when the setting is not passed. */
+export const CALENDAR_CHECK_EVERY_DAYS = SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT;
 
 const TOKEN_SCOPE = 'series-release-calendar';
 const TOKEN_PATTERN = /^(\d{1,12})\.[0-9a-f]{32}$/;
@@ -89,11 +89,17 @@ function event(uid: string, day: string, summary: string, stamp: string, extras:
 }
 
 /**
- * All-day events for every dated upcoming volume, and a monthly "look for a date" reminder for
- * each unfinished series that still has an undated one. Event ids are stable, so a calendar app
- * that polls the link updates events in place instead of duplicating them.
+ * All-day events for every dated upcoming volume, and a repeating "look for a release date" reminder
+ * for each series that is Up to date: unfinished, started (a volume was marked Got it, or it was
+ * marked checked) and with no dated volume. The reminder falls `checkEveryDays` after the last check
+ * and repeats at that interval. A series nobody has worked on yet ("No date") gets none. Event ids
+ * are stable, so a calendar app that polls the link updates events in place instead of duplicating them.
  */
-export function buildReleaseCalendar(series: readonly SeriesReleaseOverviewSeries[], now: Date = new Date()): string {
+export function buildReleaseCalendar(
+  series: readonly SeriesReleaseOverviewSeries[],
+  now: Date = new Date(),
+  checkEveryDays: number = CALENDAR_CHECK_EVERY_DAYS,
+): string {
   const stamp = timestamp(now);
   const lines: string[] = [
     'BEGIN:VCALENDAR',
@@ -114,11 +120,12 @@ export function buildReleaseCalendar(series: readonly SeriesReleaseOverviewSerie
       );
     }
 
-    if (!entry.finished && entry.releases.some((release) => release.releaseDate === null)) {
-      const checkDay = addDays(entry.checkedAt ?? localDay(now), CALENDAR_CHECK_EVERY_DAYS);
+    const hasDated = entry.releases.some((release) => release.releaseDate !== null);
+    if (!entry.finished && entry.started !== false && !hasDated) {
+      const checkDay = addDays(entry.checkedAt ?? localDay(now), checkEveryDays);
       lines.push(
         ...event(`check-${entry.seriesId}@bookorbit-series-releases`, checkDay, `Look for a release date: ${entry.name}`, stamp, [
-          'RRULE:FREQ=MONTHLY',
+          `RRULE:FREQ=DAILY;INTERVAL=${checkEveryDays}`,
           ...(entry.storeUrl ? [`URL:${escapeText(entry.storeUrl)}`] : []),
         ]),
       );

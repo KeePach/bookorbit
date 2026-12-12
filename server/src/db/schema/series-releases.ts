@@ -94,6 +94,8 @@ export const seriesLicenseSettings = pgTable('series_license_settings', {
   lastRunError: text('last_run_error'),
   /** The last day the "licensing data is stale" reminder went out. */
   staleNotifiedAt: date('stale_notified_at', { mode: 'string' }),
+  /** Days a series stays "Up to date" after a Got it or Checked today before a release check is due. */
+  checkEveryDays: integer('check_every_days').notNull().default(30),
 });
 
 export type SeriesLicenseRow = typeof seriesLicenses.$inferSelect;

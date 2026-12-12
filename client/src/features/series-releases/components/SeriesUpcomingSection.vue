@@ -11,7 +11,7 @@ import { formatDate } from '@/i18n/formatters'
 import { ApiError, errorMessage } from '@/lib/api-json'
 import { useSeriesReleases } from '../composables/useSeriesReleases'
 import { parseReleaseBackup, ReleaseBackupError } from '../lib/release-backup'
-import { isCheckDue, parseLocalDay } from '../lib/release-state'
+import { CHECK_EVERY_DAYS, isCheckDue, parseLocalDay } from '../lib/release-state'
 import SeriesReleaseCard from './SeriesReleaseCard.vue'
 import SeriesReleaseDialog from './SeriesReleaseDialog.vue'
 import SeriesMangabakaSync from './SeriesMangabakaSync.vue'
@@ -33,10 +33,15 @@ const releases = computed(() => data.value?.releases ?? [])
 const canEdit = computed(() => data.value?.canEdit ?? false)
 /** A reader sees the section only while the series is followed; an editor can always start following it. */
 const visible = computed(() => data.value !== null && (data.value.tracking.tracking || data.value.canEdit))
-const checkDue = computed(() => (data.value ? isCheckDue(data.value.tracking, data.value.releases) : false))
+const checkEveryDays = computed(() => data.value?.checkEveryDays ?? CHECK_EVERY_DAYS)
+const checkDue = computed(() => (data.value ? isCheckDue(data.value.tracking, data.value.releases, new Date(), checkEveryDays.value) : false))
+/** Nothing done yet: no volume marked Got it, never marked checked. The "No date" status. */
+const notStarted = computed(() => tracking.value?.tracking === true && tracking.value.started === false)
+/** Volumes saved before dates were required; they no longer count until they get a date. */
+const undatedCount = computed(() => releases.value.filter((release) => release.releaseDate === null).length)
 
 const checkedLabel = computed(() => {
-  const day = tracking.value?.checkedAt ? parseLocalDay(tracking.value.checkedAt) : null
+  const day = tracking.value?.checkedAt && !notStarted.value ? parseLocalDay(tracking.value.checkedAt) : null
   return day ? t('seriesReleases.checked', { date: formatDate(day, { dateStyle: 'medium' }) }) : t('seriesReleases.neverChecked')
 })
 
@@ -113,11 +118,7 @@ async function handleCollect() {
   try {
     const result = await collect(release.id)
     dialogOpen.value = false
-    toast.success(
-      result.next
-        ? t('seriesReleases.toast.collectedNext', { volume: result.collected.volume, next: result.next.volume })
-        : t('seriesReleases.toast.collected', { volume: result.collected.volume }),
-    )
+    toast.success(t('seriesReleases.toast.collected', { volume: result.collected.volume }))
   } catch (reason) {
     dialogError.value = errorMessage(reason, 'seriesReleases.errors.collect')
   }
@@ -202,9 +203,21 @@ async function handleBackupChosen(event: Event) {
       </div>
 
       <div v-if="canEdit" class="flex flex-wrap items-center gap-1.5">
-        <Button type="button" variant="outline" size="sm" :disabled="saving" @click="openAdd">
+        <Button v-if="tracking.tracking" type="button" variant="outline" size="sm" :disabled="saving" @click="openAdd">
           <Plus :size="14" aria-hidden="true" />
-          {{ tracking.tracking ? t('seriesReleases.actions.add') : t('seriesReleases.actions.track') }}
+          {{ t('seriesReleases.actions.add') }}
+        </Button>
+        <Button
+          v-else
+          type="button"
+          variant="outline"
+          size="sm"
+          :disabled="saving"
+          data-testid="series-releases-start"
+          @click="changeTracking({ tracking: true })"
+        >
+          <Plus :size="14" aria-hidden="true" />
+          {{ t('seriesReleases.actions.track') }}
         </Button>
         <template v-if="tracking.tracking">
           <Button type="button" variant="outline" size="sm" :disabled="saving" @click="changeTracking({ checkedToday: true })">
@@ -248,8 +261,11 @@ async function handleBackupChosen(event: Event) {
       <div v-if="releases.length > 0" class="mt-3 flex flex-wrap gap-3">
         <SeriesReleaseCard v-for="release in releases" :key="release.id" :release="release" :editable="canEdit" @select="openEdit" />
       </div>
-      <p v-else class="mt-2 text-sm text-muted-foreground">
-        {{ tracking.finished ? t('seriesReleases.finishedNote') : t('seriesReleases.noVolumes') }}
+      <p v-else class="mt-2 text-sm text-muted-foreground" data-testid="series-releases-empty">
+        {{ tracking.finished ? t('seriesReleases.finishedNote') : notStarted ? t('seriesReleases.notStarted') : t('seriesReleases.noVolumes') }}
+      </p>
+      <p v-if="undatedCount > 0 && canEdit" class="mt-2 text-xs text-muted-foreground" data-testid="series-releases-undated">
+        {{ t('seriesReleases.undatedLeft', { count: undatedCount }) }}
       </p>
       <p v-if="tracking.finished && releases.length > 0" class="mt-2 text-xs text-muted-foreground">{{ t('seriesReleases.finishedNote') }}</p>
     </template>

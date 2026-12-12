@@ -1,5 +1,5 @@
 import type { SeriesReleaseOverviewRelease, SeriesReleaseOverviewSeries } from '@bookorbit/types'
-import { isCheckDue, parseLocalDay, releaseState, type TrackedReleaseKind } from './release-state'
+import { CHECK_EVERY_DAYS, datedReleases, parseLocalDay, releaseState, seriesStatus, type TrackedReleaseKind } from './release-state'
 
 /** One card on the Upcoming page: an announced volume, or a series still waiting on its next one. */
 export interface UpcomingItem {
@@ -34,40 +34,36 @@ const FILTER_KINDS: Record<Exclude<UpcomingFilter, 'all'>, readonly TrackedRelea
   check: ['check'],
 }
 
-/** Every announced volume as its own card, plus one card per unfinished series with nothing listed. */
-export function buildUpcomingItems(series: readonly SeriesReleaseOverviewSeries[], now: Date = new Date()): UpcomingItem[] {
+/** Every dated volume as its own card, plus one card per unfinished series with no dated volume. */
+export function buildUpcomingItems(
+  series: readonly SeriesReleaseOverviewSeries[],
+  now: Date = new Date(),
+  everyDays: number = CHECK_EVERY_DAYS,
+): UpcomingItem[] {
   const items: UpcomingItem[] = []
   for (const entry of series) {
-    if (entry.finished && entry.releases.length === 0) continue
-    const checkDue = isCheckDue({ tracking: true, finished: entry.finished, checkedAt: entry.checkedAt }, entry.releases, now)
+    const status = seriesStatus(entry, now, everyDays)
+    if (status.kind === 'finished') continue
     const shared = {
       seriesId: entry.seriesId,
       seriesName: entry.name,
       libraryIds: entry.libraryIds ?? [],
       licensed: entry.licensed ?? null,
       coverBookId: entry.coverBookId ?? null,
+      storeUrl: entry.storeUrl ?? null,
     }
-    if (entry.releases.length === 0) {
-      items.push({
-        ...shared,
-        key: `series-${entry.seriesId}`,
-        release: null,
-        day: null,
-        kind: checkDue ? 'check' : 'caughtUp',
-        storeUrl: entry.storeUrl ?? null,
-      })
+    const dated = datedReleases(entry.releases)
+    if (dated.length === 0) {
+      items.push({ ...shared, key: `series-${entry.seriesId}`, release: null, day: null, kind: status.kind })
       continue
     }
-    for (const release of entry.releases) {
-      const state = releaseState(release, now)
-      const kind: TrackedReleaseKind = state === 'undated' && checkDue ? 'check' : state
+    for (const release of dated) {
       items.push({
         ...shared,
         key: `release-${release.id}`,
         release,
         day: release.releaseDate ? parseLocalDay(release.releaseDate) : null,
-        kind,
-        storeUrl: entry.storeUrl ?? null,
+        kind: releaseState(release, now),
       })
     }
   }

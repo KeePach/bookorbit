@@ -71,8 +71,8 @@ describe('buildUpcomingItems', () => {
           seriesId: 3,
           storeUrl: 'https://store.example/series-3',
           releases: [
-            { id: 1, volume: '6', releaseDate: null, note: null },
-            { id: 2, volume: '7', releaseDate: null, note: null },
+            { id: 1, volume: '6', releaseDate: '2026-12-19', note: null },
+            { id: 2, volume: '7', releaseDate: '2027-01-12', note: null },
           ],
         }),
         series({ seriesId: 4, storeUrl: 'https://store.example/series-4' }),

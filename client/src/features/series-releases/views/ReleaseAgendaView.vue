@@ -99,7 +99,7 @@ function clearFilters() {
 
 /* ---- Items ---- */
 
-const allItems = computed(() => buildUpcomingItems(overview.value?.series ?? []))
+const allItems = computed(() => buildUpcomingItems(overview.value?.series ?? [], new Date(), overview.value?.checkEveryDays))
 const narrowed = computed(() => narrowItems(allItems.value, state.value))
 const counts = computed(() => countByFilter(narrowed.value))
 const visible = computed(() =>

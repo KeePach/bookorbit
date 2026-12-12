@@ -49,21 +49,35 @@ describe('buildReleaseCalendar', () => {
     expect(ics.endsWith('\r\n')).toBe(true);
   });
 
-  it('reminds monthly to look for a date, except for a finished series', () => {
+  it('reminds an Up to date series to look for a date every check interval, but not a finished, new or dated one', () => {
     const undated = { id: 2, volume: 'Omnibus 2', releaseDate: null, note: null };
     const ics = buildReleaseCalendar(
-      [series({ releases: [undated] }), series({ seriesId: 9, name: 'Done', finished: true, releases: [{ ...undated, id: 5 }] })],
+      [
+        // Up to date: started, nothing dated (an old undated volume does not count).
+        series({ started: true, releases: [undated] }),
+        series({ seriesId: 9, name: 'Done', finished: true, started: true, releases: [] }),
+        series({ seriesId: 10, name: 'New', started: false, releases: [] }),
+        series({ seriesId: 11, name: 'Dated', started: true }),
+      ],
       NOW,
     );
 
     expect(ics).toContain('UID:check-3@bookorbit-series-releases');
     expect(ics).toContain('DTSTART;VALUE=DATE:20261201');
-    expect(ics).toContain('RRULE:FREQ=MONTHLY');
+    expect(ics).toContain('RRULE:FREQ=DAILY;INTERVAL=30');
     expect(ics).toContain('SUMMARY:Look for a release date: Aki Sora');
     expect(ics).toContain('URL:https://store.example/aki-sora');
     expect(ics).not.toContain('check-9@');
+    expect(ics).not.toContain('check-10@');
+    expect(ics).not.toContain('check-11@');
     expect(ics).not.toContain('release-2@');
-    expect(ics).not.toContain('release-5@');
+  });
+
+  it('uses the check interval setting', () => {
+    const ics = buildReleaseCalendar([series({ started: true, releases: [] })], NOW, 14);
+
+    expect(ics).toContain('DTSTART;VALUE=DATE:20261115');
+    expect(ics).toContain('RRULE:FREQ=DAILY;INTERVAL=14');
   });
 
   it('escapes calendar syntax in names and keeps every line inside the 75-octet limit', () => {

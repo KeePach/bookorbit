@@ -74,6 +74,7 @@ export const FORK_SCHEMA_DDL: readonly string[] = [
       ALTER TABLE "series_releases" DROP COLUMN "store_url";
     END IF;
   END $$`,
+  `ALTER TABLE "series_license_settings" ADD COLUMN IF NOT EXISTS "check_every_days" integer DEFAULT 30 NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_custom_css" text DEFAULT '' NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_fullscreen_reading_fixes" boolean DEFAULT false NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_title_page" varchar(8) DEFAULT 'auto' NOT NULL`,

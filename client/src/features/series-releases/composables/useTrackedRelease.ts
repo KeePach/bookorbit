@@ -1,6 +1,6 @@
 import { computed, onMounted } from 'vue'
 import type { SeriesReleaseOverviewSeries } from '@bookorbit/types'
-import { seriesBadge, trackedKind, type TrackedReleaseKind } from '../lib/release-state'
+import { CHECK_EVERY_DAYS, seriesStatus, type TrackedReleaseKind } from '../lib/release-state'
 import { useReleaseOverview } from './useReleaseOverview'
 import { useReleaseColors } from './useReleaseColors'
 
@@ -13,7 +13,7 @@ export type { TrackedReleaseKind } from '../lib/release-state'
  * A kind hidden in the status colors shows nothing.
  */
 export function useTrackedRelease(ids: () => (number | null | undefined)[], now?: () => Date | undefined) {
-  const { bySeries, ensure } = useReleaseOverview()
+  const { overview, bySeries, ensure } = useReleaseOverview()
   const { looks } = useReleaseColors()
 
   onMounted(() => void ensure())
@@ -26,13 +26,13 @@ export function useTrackedRelease(ids: () => (number | null | undefined)[], now?
     return entries.reduce((best, entry) => (nearest(entry) < nearest(best) ? entry : best))
   })
 
-  const badge = computed(() => (tracked.value ? seriesBadge(tracked.value, now?.()) : null))
+  /** The status of that series: which volume it waits on, how many, when the next check is due. */
+  const status = computed(() => (tracked.value ? seriesStatus(tracked.value, now?.(), overview.value?.checkEveryDays ?? CHECK_EVERY_DAYS) : null))
 
   const kind = computed<TrackedReleaseKind | null>(() => {
-    if (!tracked.value) return null
-    const value = trackedKind(tracked.value, now?.())
-    return looks.value[value].visible ? value : null
+    const value = status.value?.kind
+    return value && looks.value[value].visible ? value : null
   })
 
-  return { tracked, badge, kind }
+  return { tracked, status, kind }
 }

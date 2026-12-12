@@ -44,10 +44,22 @@ describe('SeriesReleaseBadge', () => {
     expect((await mountBadge(overview('2026-12-19'))).text()).toContain('Dec 19')
   })
 
-  it('asks for a check when no date is known and the last look is old', async () => {
+  it('asks for a check once an Up to date series waited the whole interval', async () => {
     expect((await mountBadge(overview(null, '2026-01-01'))).text()).toContain('Check')
     resetReleaseOverviewForTests()
-    expect((await mountBadge(overview(null, '2026-11-10'))).text()).toContain('No date')
+    expect((await mountBadge(overview(null, '2026-11-10'))).text()).toContain('Up to date')
+  })
+
+  it('shows No date for a tracked series nobody has worked on yet', async () => {
+    const body = overview(null, '2026-01-01')
+    body.series[0].started = false
+    body.series[0].releases = []
+    expect((await mountBadge(body)).text()).toContain('No date')
+  })
+
+  it('follows the check interval the server sends', async () => {
+    const body = { ...overview(null, '2026-11-10'), checkEveryDays: 3 }
+    expect((await mountBadge(body)).text()).toContain('Check')
   })
 
   it('renders nothing for a series that is not tracked, or for no series at all', async () => {

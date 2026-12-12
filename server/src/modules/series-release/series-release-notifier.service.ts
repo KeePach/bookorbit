@@ -6,8 +6,9 @@ import { SeriesLicenseRepository } from './series-license.repository';
 import { SeriesReleaseRepository, type DueReleaseRow } from './series-release.repository';
 import { todayIso } from './series-release.validation';
 
-/** Mirror of the client's release-state windows (SOON_DAYS / CHECK_EVERY_DAYS). */
+/** Mirror of the client's release-state window (SOON_DAYS). The check interval is a setting. */
 export const RELEASE_SOON_DAYS = 14;
+/** How old the MangaBaka licensing data may get before its reminder. */
 export const RELEASE_CHECK_EVERY_DAYS = 30;
 /** More check-due series than this in one library on one day become a single summary notification. */
 export const CHECK_DIGEST_THRESHOLD = 3;
@@ -94,7 +95,8 @@ export class SeriesReleaseNotifierService {
   }
 
   private async notifyCheckDue(today: string): Promise<number> {
-    const cutoff = addDaysIso(today, -RELEASE_CHECK_EVERY_DAYS);
+    const everyDays = await this.licenseRepo.getCheckEveryDays();
+    const cutoff = addDaysIso(today, -everyDays);
     const series = await this.repo.listCheckDueForNotification(cutoff);
     if (series.length === 0) return 0;
     const libraries = await this.repo.listLibrariesForSeries(series.map((row) => row.seriesId));
@@ -112,7 +114,7 @@ export class SeriesReleaseNotifierService {
         await this.notifications.notify({
           type: NotificationType.SeriesReleaseCheckDue,
           title: 'Release checks due',
-          message: `${rows.length} tracked series have no release date and have not been checked in over a month.`,
+          message: `${rows.length} tracked series have no release date and have not been checked in ${everyDays} days.`,
           actionUrl: '/releases',
           meta: { count: rows.length },
           scope: { kind: 'library', libraryId },
@@ -123,7 +125,7 @@ export class SeriesReleaseNotifierService {
         await this.notifications.notify({
           type: NotificationType.SeriesReleaseCheckDue,
           title: 'Release check due',
-          message: `No release date yet for ${row.seriesName}; it has been over a month since the last check.`,
+          message: `No release date yet for ${row.seriesName}; it has been ${everyDays} days since the last check.`,
           actionUrl: `/series/${row.seriesId}`,
           meta: { seriesId: row.seriesId },
           scope: { kind: 'library', libraryId },

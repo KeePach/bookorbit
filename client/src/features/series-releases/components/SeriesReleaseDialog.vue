@@ -30,7 +30,8 @@ const cover = ref<string | null>(null)
 const coverError = ref<string | null>(null)
 
 const editing = computed(() => props.release !== null)
-const canSubmit = computed(() => !props.busy && volume.value.trim().length > 0)
+/** A volume is tracked once its date is announced, so both are needed. */
+const canSubmit = computed(() => !props.busy && volume.value.trim().length > 0 && releaseDate.value !== '')
 
 /** The cover link box shows a typed link, and nothing for an uploaded picture. */
 const coverLink = computed({
@@ -75,7 +76,7 @@ function handleSubmit() {
   if (!canSubmit.value) return
   emit('submit', {
     volume: volume.value.trim(),
-    releaseDate: releaseDate.value || null,
+    releaseDate: releaseDate.value,
     note: note.value.trim() || null,
     cover: cover.value,
   })
@@ -114,7 +115,7 @@ function handleSubmit() {
 
           <div class="space-y-1.5">
             <label :for="`${formId}-date`" class="settings-label block">{{ t('seriesReleases.dialog.releaseDate') }}</label>
-            <input :id="`${formId}-date`" v-model="releaseDate" type="date" class="input-field w-full" />
+            <input :id="`${formId}-date`" v-model="releaseDate" type="date" required class="input-field w-full" />
             <p class="settings-hint">{{ t('seriesReleases.dialog.releaseDateHint') }}</p>
           </div>
 

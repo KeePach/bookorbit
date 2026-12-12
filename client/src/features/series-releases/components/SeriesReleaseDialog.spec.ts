@@ -54,14 +54,24 @@ describe('SeriesReleaseDialog', () => {
     document.body.innerHTML = ''
   })
 
-  it('adds a volume with only the volume filled in', async () => {
+  it('adds a volume with its volume and date filled in', async () => {
     const wrapper = await mountDialog()
     await type('input[type="text"]', '  Vol. 7 ')
+    await type('input[type="date"]', '2027-01-12')
 
     await submit()
 
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: 'Vol. 7', releaseDate: null, note: null, cover: null }])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: 'Vol. 7', releaseDate: '2027-01-12', note: null, cover: null }])
     expect(dialog().textContent).not.toContain('Got it')
+  })
+
+  it('does not submit without a date', async () => {
+    const wrapper = await mountDialog()
+    await type('input[type="text"]', 'Vol. 7')
+
+    await submit()
+
+    expect(wrapper.emitted('submit')).toBeUndefined()
   })
 
   it('does not submit without a volume', async () => {
@@ -86,14 +96,14 @@ describe('SeriesReleaseDialog', () => {
     expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: '6', releaseDate: '2026-12-19', note: 'Pre-order', cover: null }])
   })
 
-  it('clears a date that was emptied, so the server removes it', async () => {
+  it('does not save a volume whose date was emptied', async () => {
     const wrapper = await mountDialog({ release: release() })
     await flushPromises()
     await type('input[type="date"]', '')
 
     await submit()
 
-    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ releaseDate: null })
+    expect(wrapper.emitted('submit')).toBeUndefined()
   })
 
   it('reports collect, delete and cancel', async () => {

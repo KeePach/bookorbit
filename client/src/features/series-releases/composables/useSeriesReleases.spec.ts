@@ -29,7 +29,8 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
 
 function response(overrides: Partial<SeriesReleasesResponse> = {}): SeriesReleasesResponse {
   return {
-    tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: null, storeUrl: null },
+    tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: null, storeUrl: null, started: false },
+    checkEveryDays: 30,
     releases: [release()],
     canEdit: true,
     license: null,
@@ -143,7 +144,7 @@ describe('useSeriesReleases', () => {
 
     seriesId.value = 9
     apiMock.mockResolvedValueOnce(
-      json(response({ tracking: { seriesId: 9, tracking: false, finished: false, checkedAt: null, storeUrl: null }, releases: [] })),
+      json(response({ tracking: { seriesId: 9, tracking: false, finished: false, checkedAt: null, storeUrl: null, started: false }, releases: [] })),
     )
     const pending = load()
     expect(data.value).toBeNull()

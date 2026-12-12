@@ -51,6 +51,8 @@ export interface TrackedSeriesRow {
   checkedAt: string | null;
   storeUrl: string | null;
   createdAt: Date;
+  /** A volume of the series was marked Got it (or skipped) at some point. */
+  hasHistory: boolean;
 }
 
 export interface DueReleaseRow {
@@ -85,6 +87,7 @@ export class SeriesReleaseRepository {
         checkedAt: seriesReleaseTracking.checkedAt,
         storeUrl: seriesReleaseTracking.storeUrl,
         createdAt: seriesReleaseTracking.createdAt,
+        hasHistory: sql<boolean>`${this.historyExists(seriesReleaseTracking.seriesId)}`,
       })
       .from(seriesReleaseTracking)
       .innerJoin(bookSeries, eq(bookSeries.id, seriesReleaseTracking.seriesId))
@@ -174,6 +177,21 @@ export class SeriesReleaseRepository {
       .where(eq(seriesReleases.id, id))
       .limit(1);
     return row ?? null;
+  }
+
+  /** `exists (...)`: the series has a volume that was marked Got it or skipped. */
+  private historyExists(seriesId: typeof seriesReleaseTracking.seriesId) {
+    return sql`exists (select 1 from ${seriesReleases} where ${seriesReleases.seriesId} = ${seriesId} and ${seriesReleases.status} in ('collected', 'skipped'))`;
+  }
+
+  /** Whether a volume of the series was ever marked Got it (or skipped). */
+  async hasHistory(seriesId: number): Promise<boolean> {
+    const [row] = await this.db
+      .select({ one: sql`1` })
+      .from(seriesReleases)
+      .where(and(eq(seriesReleases.seriesId, seriesId), inArray(seriesReleases.status, ['collected', 'skipped'])))
+      .limit(1);
+    return row !== undefined;
   }
 
   async findTracking(seriesId: number): Promise<SeriesReleaseTrackingRow | null> {
@@ -317,8 +335,9 @@ export class SeriesReleaseRepository {
   }
 
   /**
-   * Tracked, unfinished series with no dated upcoming volume, whose last check — and the last
-   * reminder about it — are both at least a check interval old.
+   * Tracked, unfinished, started series (a volume was marked Got it, or someone marked it checked)
+   * with no dated upcoming volume, whose last check, and the last reminder about it, are both at
+   * least a check interval old. A series nobody has worked on yet is "No date", not due.
    */
   listCheckDueForNotification(cutoff: string): Promise<CheckDueSeriesRow[]> {
     return this.db
@@ -328,6 +347,7 @@ export class SeriesReleaseRepository {
       .where(
         and(
           eq(seriesReleaseTracking.finished, false),
+          sql`(${seriesReleaseTracking.checkedAt} is not null or ${this.historyExists(seriesReleaseTracking.seriesId)})`,
           sql`coalesce(${seriesReleaseTracking.checkedAt}, date(${seriesReleaseTracking.createdAt})) <= ${cutoff}`,
           sql`(${seriesReleaseTracking.checkNotifiedAt} is null or ${seriesReleaseTracking.checkNotifiedAt} <= ${cutoff})`,
           notExists(

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import type { SeriesLicenseOverride } from '@bookorbit/types';
+import { SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT, type SeriesLicenseOverride } from '@bookorbit/types';
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
@@ -38,6 +38,24 @@ export class SeriesLicenseRepository {
       .onConflictDoUpdate({ target: seriesLicenseSettings.id, set: { libraryIds } })
       .returning();
     return row;
+  }
+
+  async saveCheckEveryDays(checkEveryDays: number): Promise<SeriesLicenseSettingsRow> {
+    const [row] = await this.db
+      .insert(seriesLicenseSettings)
+      .values({ id: SETTINGS_ID, libraryIds: [], checkEveryDays })
+      .onConflictDoUpdate({ target: seriesLicenseSettings.id, set: { checkEveryDays } })
+      .returning();
+    return row;
+  }
+
+  /** Days between release checks; the default until someone changes it. */
+  async getCheckEveryDays(): Promise<number> {
+    const [row] = await this.db
+      .select({ checkEveryDays: seriesLicenseSettings.checkEveryDays })
+      .from(seriesLicenseSettings)
+      .where(eq(seriesLicenseSettings.id, SETTINGS_ID));
+    return row?.checkEveryDays ?? SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT;
   }
 
   async saveRunResult(result: {

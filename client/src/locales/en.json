@@ -16526,13 +16526,15 @@
     "title": "Upcoming volumes",
     "checked": "Last checked for a date on {date}",
     "neverChecked": "Not checked for a date yet",
-    "untrackedHint": "Add the next volume's date, store link and cover by hand. It stays here until you have it.",
-    "checkDue": "It has been a while since anyone looked for a release date. Time to check.",
-    "noVolumes": "No upcoming volume is listed. Add the next one when it is announced.",
+    "untrackedHint": "Start tracking to follow this series' next volumes. Licensed series are tracked by themselves.",
+    "checkDue": "It has been a while since anyone looked for the next volume. Time to check.",
+    "noVolumes": "Up to date: every tracked volume is in. Add the next one once its date is announced.",
+    "notStarted": "No volume tracked yet. Add the next one once its date is announced, or press Checked today if nothing is announced.",
+    "undatedLeft": "{count, plural, one {# volume here was saved without a date. It does not count until you give it one.} other {# volumes here were saved without a date. They do not count until you give them one.}}",
     "finishedNote": "No more volumes are expected for this series.",
     "actions": {
       "add": "Add volume",
-      "track": "Track upcoming volumes",
+      "track": "Start tracking",
       "checkedToday": "Checked today",
       "noMore": "No more volumes",
       "moreExpected": "More volumes expected",
@@ -16560,11 +16562,11 @@
     "dialog": {
       "addTitle": "Add upcoming volume",
       "editTitle": "Edit upcoming volume",
-      "description": "A volume that is not in the library yet. Only the volume is required.",
+      "description": "A volume that is not in the library yet, with its announced release date.",
       "volume": "Volume",
       "volumePlaceholder": "6, Vol. 6, Omnibus 2",
       "releaseDate": "Release date",
-      "releaseDateHint": "Leave empty until a date is announced.",
+      "releaseDateHint": "Add a volume once its date is announced.",
       "note": "Note",
       "notePlaceholder": "Pre-order, limited edition, …",
       "cover": "Cover",
@@ -16583,11 +16585,12 @@
       "confirm": "Stop tracking"
     },
     "toast": {
-      "collected": "{volume} collected.",
-      "collectedNext": "{volume} collected. {next} added with no date yet."
+      "collected": "{volume} collected."
     },
     "badge": {
       "title": "{count, plural, =0 {Tracked, no volume listed yet} one {# upcoming volume} other {# upcoming volumes}}",
+      "titleNew": "Tracked, nothing done yet: add a volume once one is announced, or mark it checked",
+      "titleUpToDate": "{count, plural, =0 {Check due today} one {Next check tomorrow} other {Next check in # days}}",
       "today": "Today",
       "out": "Out",
       "inDays": "{count}d",
@@ -16646,7 +16649,7 @@
     },
     "import": {
       "done": "{imported, plural, one {# entry} other {# entries}} imported, {skipped} skipped.",
-      "skippedHint": "Skipped entries had no matching series you can edit, no volume, or were already listed.",
+      "skippedHint": "Skipped entries had no matching series you can edit, no volume, no release date, or were already listed.",
       "errors": {
         "not-json": "That file is not valid JSON.",
         "not-a-backup": "That file is not a release backup.",
@@ -16701,9 +16704,9 @@
         "today": { "label": "Out today", "hint": "Releases today." },
         "soon": { "label": "Soon", "hint": "Releases within two weeks." },
         "scheduled": { "label": "Scheduled", "hint": "Has a release date further out." },
-        "undated": { "label": "No date", "hint": "A volume is listed, but its date is not known yet." },
-        "check": { "label": "Check due", "hint": "No date, and nobody has looked for one in a month." },
-        "caughtUp": { "label": "Up to date", "hint": "Nothing new is listed: you have every volume announced so far." },
+        "undated": { "label": "No date", "hint": "Tracked, but no volume added yet and never checked." },
+        "check": { "label": "Check due", "hint": "Up to date for longer than the check interval: time to look for the next volume." },
+        "caughtUp": { "label": "Up to date", "hint": "Every tracked volume is in, for the check interval after a Got it or Checked today." },
         "finished": { "label": "No more volumes", "hint": "The series is marked as having no more volumes." }
       }
     }

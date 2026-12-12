@@ -38,7 +38,7 @@ const shelfRows = computed(() => effectiveShelfRows(props.rows ?? MIN_SHELF_ROWS
 onMounted(() => void ensure())
 
 const cards = computed(() => {
-  const items = buildUpcomingItems(overview.value?.series ?? [], props.now)
+  const items = buildUpcomingItems(overview.value?.series ?? [], props.now, overview.value?.checkEveryDays)
   const dated = sortItems(
     items.filter((item) => item.day !== null),
     'date',

@@ -25,7 +25,7 @@ import type { UpdateSeriesReleaseTrackingDto } from './dto/update-series-release
 import { SeriesLicenseRepository } from './series-license.repository';
 import { toSeriesLicense } from './series-license.service';
 import { SeriesReleaseRepository, type SeriesReleasePatch, type SeriesReleaseTrackingPatch } from './series-release.repository';
-import { bumpVolume, isIsoDate, normalizeCover, normalizeHttpUrl, todayIso } from './series-release.validation';
+import { isIsoDate, normalizeCover, normalizeHttpUrl, todayIso } from './series-release.validation';
 
 type ReleaseFields = Pick<SeriesReleasePatch, 'releaseDate' | 'note' | 'cover'>;
 
@@ -43,11 +43,21 @@ export function toSeriesRelease(row: SeriesReleaseRow): SeriesRelease {
   };
 }
 
-export function toSeriesReleaseTracking(seriesId: number, row: SeriesReleaseTrackingRow | null): SeriesReleaseTracking {
-  if (!row) return { seriesId, tracking: false, finished: false, checkedAt: null, storeUrl: null };
-  // Starting to follow counts as a check: whoever set it up has just looked at the announcements,
-  // so the "time to check for a date" reminder waits its full interval instead of firing at once.
-  return { seriesId, tracking: true, finished: row.finished, checkedAt: row.checkedAt ?? todayIso(row.createdAt), storeUrl: row.storeUrl };
+/**
+ * `hasHistory`: a volume of the series was marked Got it (or skipped). With a Checked today it makes
+ * the series "started"; a tracked series that is not started is in the "No date" status.
+ */
+export function toSeriesReleaseTracking(seriesId: number, row: SeriesReleaseTrackingRow | null, hasHistory = false): SeriesReleaseTracking {
+  if (!row) return { seriesId, tracking: false, finished: false, checkedAt: null, storeUrl: null, started: false };
+  // The day tracking started stands in for a check, so a started series never counts as due at once.
+  return {
+    seriesId,
+    tracking: true,
+    finished: row.finished,
+    checkedAt: row.checkedAt ?? todayIso(row.createdAt),
+    storeUrl: row.storeUrl,
+    started: hasHistory || row.checkedAt !== null,
+  };
 }
 
 function text(value: unknown): string {
@@ -73,8 +83,11 @@ export class SeriesReleaseService {
    * nearest date come first; series whose volumes all lack a date follow, by name.
    */
   async overview(user: RequestUser): Promise<SeriesReleasesOverviewResponse> {
-    const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-    if (libraryIds.length === 0) return { series: [] };
+    const [libraryIds, checkEveryDays] = await Promise.all([
+      this.libraryService.findAccessibleLibraryIds(user),
+      this.licenseRepo.getCheckEveryDays(),
+    ]);
+    if (libraryIds.length === 0) return { series: [], checkEveryDays };
 
     const contentFilters = user.isSuperuser ? undefined : user.contentFilters;
     const tracked = await this.releaseRepo.listTracked(libraryIds, contentFilters);
@@ -104,6 +117,8 @@ export class SeriesReleaseService {
         finished: row.finished,
         // The day tracking started counts as a check, as in toSeriesReleaseTracking.
         checkedAt: row.checkedAt ?? todayIso(row.createdAt),
+        started: row.hasHistory || row.checkedAt !== null,
+        trackedSince: todayIso(row.createdAt),
         storeUrl: row.storeUrl,
         releases: releasesBySeries.get(row.seriesId) ?? [],
         coverBookId: fact?.coverBookId ?? null,
@@ -113,7 +128,7 @@ export class SeriesReleaseService {
     });
     const nearest = (entry: SeriesReleaseOverviewSeries) => entry.releases[0]?.releaseDate ?? '9999-99-99';
     series.sort((a, b) => nearest(a).localeCompare(nearest(b)) || a.name.localeCompare(b.name));
-    return { series };
+    return { series, checkEveryDays };
   }
 
   /**
@@ -135,17 +150,20 @@ export class SeriesReleaseService {
     const accessible = await this.libraryService.findAccessibleLibraryIds(user);
     if (!(await this.canSee(user, seriesId, accessible))) throw new NotFoundException('Series not found');
 
-    const [tracking, rows, canEdit, licenseRow] = await Promise.all([
+    const [tracking, rows, canEdit, licenseRow, hasHistory, checkEveryDays] = await Promise.all([
       this.releaseRepo.findTracking(seriesId),
       this.releaseRepo.listByStatus(seriesId, 'upcoming'),
       this.canSee(user, seriesId, await this.libraryService.findEditableLibraryIds(user)),
       this.licenseRepo.findForSeries(seriesId),
+      this.releaseRepo.hasHistory(seriesId),
+      this.licenseRepo.getCheckEveryDays(),
     ]);
     return {
-      tracking: toSeriesReleaseTracking(seriesId, tracking),
+      tracking: toSeriesReleaseTracking(seriesId, tracking, hasHistory),
       releases: rows.map(toSeriesRelease),
       canEdit,
       license: toSeriesLicense(licenseRow),
+      checkEveryDays,
     };
   }
 
@@ -153,6 +171,8 @@ export class SeriesReleaseService {
     await this.assertEditable(user, seriesId);
     const fields = this.readFields(dto);
     const volume = this.readVolume(dto.volume);
+    // A volume is tracked once its date is announced; "nothing announced yet" is the series' status.
+    if (!fields.releaseDate) throw new BadRequestException('releaseDate is required');
     if ((await this.releaseRepo.countByStatus(seriesId, 'upcoming')) >= SERIES_RELEASE_MAX_OPEN_PER_SERIES) {
       throw new BadRequestException(`A series can hold at most ${SERIES_RELEASE_MAX_OPEN_PER_SERIES} upcoming volumes`);
     }
@@ -177,6 +197,7 @@ export class SeriesReleaseService {
     if (!existing) throw new NotFoundException('Release not found');
 
     const patch: SeriesReleasePatch = { ...this.readFields(dto) };
+    if (patch.releaseDate === null) throw new BadRequestException('releaseDate is required');
     if (dto.volume !== undefined) patch.volume = this.readVolume(dto.volume);
     if (dto.status !== undefined) patch.status = dto.status;
     if (Object.keys(patch).length === 0) return toSeriesRelease(existing);
@@ -192,26 +213,21 @@ export class SeriesReleaseService {
     if (!(await this.releaseRepo.delete(seriesId, releaseId))) throw new NotFoundException('Release not found');
   }
 
-  /** The volume arrived. It is closed and, unless the series is finished, the next one is opened with no date yet. */
+  /**
+   * The volume arrived (Got it, always by hand). It is closed and the day counts as a check, so once
+   * the last tracked volume is in, the series is "Up to date" for the check interval. No next volume
+   * is opened: volumes are tracked once their date is announced.
+   */
   async collect(user: RequestUser, seriesId: number, releaseId: number): Promise<SeriesReleaseCollectResult> {
     await this.assertEditable(user, seriesId);
     const existing = await this.releaseRepo.findById(seriesId, releaseId);
     if (!existing || existing.status !== 'upcoming') throw new NotFoundException('Upcoming volume not found');
 
-    const tracking = await this.releaseRepo.findTracking(seriesId);
-    const nextVolume = tracking?.finished ? null : bumpVolume(existing.volume);
-    const result = await this.releaseRepo.collect(
-      seriesId,
-      releaseId,
-      nextVolume && nextVolume.length <= SERIES_RELEASE_VOLUME_MAX_LENGTH
-        ? { volume: nextVolume, releaseDate: null, note: null, cover: null, createdBy: user.id }
-        : null,
-    );
+    const result = await this.releaseRepo.collect(seriesId, releaseId, null);
     if (!result) throw new NotFoundException('Upcoming volume not found');
 
-    // The next volume starts out as "just looked, no date yet".
-    if (result.next) await this.releaseRepo.upsertTracking(seriesId, { checkedAt: todayIso() });
-    return { collected: toSeriesRelease(result.collected), next: result.next ? toSeriesRelease(result.next) : null };
+    await this.releaseRepo.upsertTracking(seriesId, { checkedAt: todayIso() });
+    return { collected: toSeriesRelease(result.collected), next: null };
   }
 
   async updateTracking(user: RequestUser, seriesId: number, dto: UpdateSeriesReleaseTrackingDto): Promise<SeriesReleaseTracking> {
@@ -226,10 +242,11 @@ export class SeriesReleaseService {
     if (dto.finished !== undefined) patch.finished = dto.finished;
     if (dto.checkedToday === true) patch.checkedAt = todayIso();
     if (dto.storeUrl !== undefined) patch.storeUrl = this.readUrl(dto.storeUrl);
+    const hasHistory = await this.releaseRepo.hasHistory(seriesId);
     if (dto.tracking !== true && Object.keys(patch).length === 0) {
-      return toSeriesReleaseTracking(seriesId, await this.releaseRepo.findTracking(seriesId));
+      return toSeriesReleaseTracking(seriesId, await this.releaseRepo.findTracking(seriesId), hasHistory);
     }
-    return toSeriesReleaseTracking(seriesId, await this.releaseRepo.upsertTracking(seriesId, patch));
+    return toSeriesReleaseTracking(seriesId, await this.releaseRepo.upsertTracking(seriesId, patch), hasHistory);
   }
 
   /**
@@ -280,13 +297,15 @@ export class SeriesReleaseService {
     if (finished || !volume) return 'imported';
 
     if (volume.length > SERIES_RELEASE_VOLUME_MAX_LENGTH) return 'volume_too_long';
+    // Volumes need a date; the series is still tracked (above), so it shows as "No date".
+    const date = text(raw.date);
+    if (!isIsoDate(date)) return 'no_date';
     if ((await this.releaseRepo.countByStatus(seriesId, 'upcoming')) >= SERIES_RELEASE_MAX_OPEN_PER_SERIES) return 'too_many_volumes';
 
-    const date = text(raw.date);
     const row = await this.releaseRepo.insert({
       seriesId,
       volume,
-      releaseDate: isIsoDate(date) ? date : null,
+      releaseDate: date,
       note: noteUrl ? null : note.slice(0, SERIES_RELEASE_NOTE_MAX_LENGTH) || null,
       cover: normalizeCover(raw.cover),
       createdBy: user.id,

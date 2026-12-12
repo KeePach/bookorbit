@@ -72,8 +72,8 @@ export class SeriesReleaseFeedController {
     if (!user || !user.active || !isCalendarTokenValid(value, user.id, user.tokenVersion, this.secret())) {
       throw new UnauthorizedException('This calendar link is no longer valid');
     }
-    const { series } = await this.releaseService.overview(user);
-    return buildReleaseCalendar(series);
+    const { series, checkEveryDays } = await this.releaseService.overview(user);
+    return buildReleaseCalendar(series, new Date(), checkEveryDays);
   }
 
   private secret(): string {

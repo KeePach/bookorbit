@@ -27,6 +27,7 @@ function dueRow(overrides: Partial<DueReleaseRow> = {}): DueReleaseRow {
 function makeLicenseRepo() {
   return {
     getSettings: vi.fn().mockResolvedValue(null),
+    getCheckEveryDays: vi.fn().mockResolvedValue(30),
     setStaleNotified: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -119,12 +120,26 @@ describe('SeriesReleaseNotifierService', () => {
     expect(notifications.notify).toHaveBeenCalledWith({
       type: NotificationType.SeriesReleaseCheckDue,
       title: 'Release check due',
-      message: 'No release date yet for Yokohama Kaidashi Kikou; it has been over a month since the last check.',
+      message: 'No release date yet for Yokohama Kaidashi Kikou; it has been 30 days since the last check.',
       actionUrl: '/series/5',
       meta: { seriesId: 5 },
       scope: { kind: 'library', libraryId: 2 },
     });
     expect(repo.setCheckNotified).toHaveBeenCalledWith([5], '2026-11-14');
+  });
+
+  it('follows the check interval setting', async () => {
+    const { service, repo, licenseRepo, notifications } = makeService();
+    licenseRepo.getCheckEveryDays.mockResolvedValue(10);
+    repo.listCheckDueForNotification.mockResolvedValue([{ seriesId: 5, seriesName: 'Aria' }]);
+    repo.listLibrariesForSeries.mockResolvedValue([{ seriesId: 5, libraryId: 2 }]);
+
+    await service.runDaily(NOW);
+
+    expect(repo.listCheckDueForNotification).toHaveBeenCalledWith('2026-11-04');
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'No release date yet for Aria; it has been 10 days since the last check.' }),
+    );
   });
 
   it('sums up many due checks in one library as a single notification', async () => {
@@ -139,7 +154,7 @@ describe('SeriesReleaseNotifierService', () => {
     expect(notifications.notify).toHaveBeenCalledWith({
       type: NotificationType.SeriesReleaseCheckDue,
       title: 'Release checks due',
-      message: '5 tracked series have no release date and have not been checked in over a month.',
+      message: '5 tracked series have no release date and have not been checked in 30 days.',
       actionUrl: '/releases',
       meta: { count: 5 },
       scope: { kind: 'library', libraryId: 2 },

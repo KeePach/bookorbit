@@ -10,6 +10,10 @@ export const SERIES_RELEASE_COVER_MAX_LENGTH = 450_000;
 /** Upcoming volumes one series can hold at a time. */
 export const SERIES_RELEASE_MAX_OPEN_PER_SERIES = 20;
 export const SERIES_RELEASE_IMPORT_MAX_ENTRIES = 2000;
+/** Days a series stays "Up to date" after a Got it or Checked today before a check is due again. */
+export const SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT = 30;
+export const SERIES_RELEASE_CHECK_EVERY_DAYS_MIN = 1;
+export const SERIES_RELEASE_CHECK_EVERY_DAYS_MAX = 365;
 
 /** A volume of a series that is not in the library yet, entered by hand. */
 export interface SeriesRelease {
@@ -17,7 +21,10 @@ export interface SeriesRelease {
   seriesId: number;
   /** Free text as the publisher writes it: "6", "Vol. 6", "Omnibus 2". */
   volume: string;
-  /** `YYYY-MM-DD`, or null while no date is known. */
+  /**
+   * `YYYY-MM-DD`. A new or edited volume always has one; null only on volumes saved before dates
+   * became required, which the Upcoming page's Options tab lists for cleanup.
+   */
   releaseDate: string | null;
   note: string | null;
   /** An `https` link or an inline `data:image` picture. */
@@ -37,6 +44,11 @@ export interface SeriesReleaseTracking {
   checkedAt: string | null;
   /** Where to look for the next volume (the series' store page), kept whether or not a volume is listed. Volumes have no link of their own. */
   storeUrl: string | null;
+  /**
+   * Someone has worked on this series' releases: a volume was marked Got it (or skipped), or it was
+   * marked Checked today. False while tracked with nothing done yet: the "No date" status.
+   */
+  started: boolean;
 }
 
 export interface SeriesReleasesResponse {
@@ -46,6 +58,8 @@ export interface SeriesReleasesResponse {
   canEdit: boolean;
   /** What the last MangaBaka licensing check made of this series; null when never checked. */
   license: SeriesLicense | null;
+  /** Days between release checks (the Upcoming page's Options). */
+  checkEveryDays: number;
 }
 
 export interface SeriesReleaseInput {
@@ -57,9 +71,10 @@ export interface SeriesReleaseInput {
 
 export type SeriesReleaseUpdate = Partial<SeriesReleaseInput> & { status?: SeriesReleaseStatus };
 
-/** Collecting a volume closes it and, unless the series is finished, opens the next one with no date. */
+/** Collecting a volume closes it and counts as a check. No next volume is opened: volumes need a date. */
 export interface SeriesReleaseCollectResult {
   collected: SeriesRelease;
+  /** Always null since dates became required; kept so older clients still read the answer. */
   next: SeriesRelease | null;
 }
 
@@ -87,9 +102,13 @@ export interface SeriesReleaseOverviewSeries {
   finished: boolean;
   /** Never null here: the day tracking started counts as the first check. */
   checkedAt: string | null;
+  /** See `SeriesReleaseTracking.started`: false is the "No date" status. */
+  started?: boolean;
+  /** The day tracking started (`YYYY-MM-DD`), e.g. when the licensing check found the series licensed. */
+  trackedSince?: string | null;
   /** The series' store link; volumes have none of their own. */
   storeUrl?: string | null;
-  /** Nearest date first, volumes without a date last. */
+  /** Nearest date first, volumes without a date (saved before dates were required) last. */
   releases: SeriesReleaseOverviewRelease[];
   /** The latest volume the caller owns, whose cover stands in when a release has none. */
   coverBookId?: number | null;
@@ -102,6 +121,8 @@ export interface SeriesReleaseOverviewSeries {
 /** Every tracked series the caller can see: grid badges, the agenda page and the calendar read this. */
 export interface SeriesReleasesOverviewResponse {
   series: SeriesReleaseOverviewSeries[];
+  /** Days between release checks (the Upcoming page's Options). */
+  checkEveryDays?: number;
 }
 
 /** Where this user's release calendar lives; the client prefixes its own origin. */
@@ -154,7 +175,12 @@ export interface SeriesLicenseOverrideUpdate {
 export interface SeriesLicensingSettings {
   /** The libraries whose series are checked against MangaBaka and auto-tracked. */
   libraryIds: number[];
+  /** Days a series stays "Up to date" before a release check is due. */
+  checkEveryDays: number;
 }
+
+/** Change either setting; a field left out stays as it is. */
+export type SeriesLicensingSettingsUpdate = Partial<SeriesLicensingSettings>;
 
 export interface SeriesLicensingStatus {
   running: boolean;

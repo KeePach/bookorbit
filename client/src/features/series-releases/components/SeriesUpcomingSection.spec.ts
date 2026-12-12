@@ -29,10 +29,11 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
 
 function response(overrides: Partial<SeriesReleasesResponse> = {}): SeriesReleasesResponse {
   return {
-    tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: null },
+    tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: null, started: true },
     releases: [release()],
     canEdit: true,
     license: null,
+    checkEveryDays: 30,
     ...overrides,
   }
 }
@@ -93,7 +94,11 @@ describe('SeriesUpcomingSection', () => {
 
   it('shows nothing to a reader when the series is not followed', async () => {
     const wrapper = await mountSection(
-      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null }, releases: [], canEdit: false }),
+      response({
+        tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null, started: false },
+        releases: [],
+        canEdit: false,
+      }),
     )
 
     expect(wrapper.find('[data-testid="series-upcoming"]').exists()).toBe(false)
@@ -101,11 +106,46 @@ describe('SeriesUpcomingSection', () => {
 
   it('lets an editor start following an untracked series', async () => {
     const wrapper = await mountSection(
-      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null }, releases: [] }),
+      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null, started: false }, releases: [] }),
     )
 
-    expect(wrapper.text()).toContain('Track upcoming volumes')
+    expect(wrapper.text()).toContain('Start tracking')
     expect(wrapper.text()).not.toContain('Checked today')
+    expect(wrapper.text()).not.toContain('Add volume')
+  })
+
+  it('starts tracking without asking for a volume', async () => {
+    const wrapper = await mountSection(
+      response({ tracking: { seriesId: 3, tracking: false, finished: false, checkedAt: null, storeUrl: null, started: false }, releases: [] }),
+    )
+    apiMock.mockResolvedValue(json({ seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-14', storeUrl: null, started: false }))
+
+    await wrapper.get('[data-testid="series-releases-start"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMock).toHaveBeenCalledWith(
+      '/api/v1/series/3/release-tracking',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ tracking: true }) }),
+    )
+  })
+
+  it('says what to do for a tracked series nobody has worked on yet, and lists volumes saved without a date', async () => {
+    const wrapper = await mountSection(
+      response({
+        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-01-02', storeUrl: null, started: false },
+        releases: [release({ releaseDate: null })],
+      }),
+    )
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Not checked for a date yet')
+    expect(wrapper.get('[data-testid="series-releases-undated"]').text()).toContain('1 volume here was saved without a date')
+  })
+
+  it('tells an Up to date series apart from a new one', async () => {
+    const wrapper = await mountSection(response({ releases: [] }))
+
+    expect(wrapper.get('[data-testid="series-releases-empty"]').text()).toContain('Up to date')
   })
 
   it('offers no editing controls to a reader of a followed series', async () => {
@@ -120,7 +160,7 @@ describe('SeriesUpcomingSection', () => {
   it('reminds when a volume has no date and nobody has looked for a while', async () => {
     const wrapper = await mountSection(
       response({
-        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-01-02', storeUrl: null },
+        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-01-02', storeUrl: null, started: true },
         releases: [release({ releaseDate: null })],
       }),
     )
@@ -130,7 +170,7 @@ describe('SeriesUpcomingSection', () => {
 
   it('says so when the series is finished and nothing is listed', async () => {
     const wrapper = await mountSection(
-      response({ tracking: { seriesId: 3, tracking: true, finished: true, checkedAt: null, storeUrl: null }, releases: [] }),
+      response({ tracking: { seriesId: 3, tracking: true, finished: true, checkedAt: null, storeUrl: null, started: true }, releases: [] }),
     )
 
     expect(wrapper.text()).toContain('No more volumes are expected')
@@ -158,7 +198,14 @@ describe('SeriesUpcomingSection', () => {
   it('shows the series store link even when no volume is listed', async () => {
     const wrapper = await mountSection(
       response({
-        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: 'https://www.yenpress.com/series/oshi-no-ko' },
+        tracking: {
+          seriesId: 3,
+          tracking: true,
+          finished: false,
+          checkedAt: '2026-11-10',
+          storeUrl: 'https://www.yenpress.com/series/oshi-no-ko',
+          started: true,
+        },
         releases: [],
         canEdit: false,
       }),
@@ -192,7 +239,9 @@ describe('SeriesUpcomingSection', () => {
 
   it('removes the series store link when the field is emptied', async () => {
     const wrapper = await mountSection(
-      response({ tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: 'https://store.example/series' } }),
+      response({
+        tracking: { seriesId: 3, tracking: true, finished: false, checkedAt: '2026-11-10', storeUrl: 'https://store.example/series', started: true },
+      }),
     )
     apiMock.mockImplementation((_input, init) =>
       Promise.resolve(

@@ -30,7 +30,7 @@ function overview(
   status: Partial<SeriesLicensingOverview['status']> = {},
 ): SeriesLicensingOverview {
   return {
-    settings: { libraryIds: [2], ...overrides },
+    settings: { libraryIds: [2], checkEveryDays: 30, ...overrides },
     status: {
       running: false,
       progressLines: null,

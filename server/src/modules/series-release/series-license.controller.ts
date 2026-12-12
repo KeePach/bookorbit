@@ -21,7 +21,7 @@ export class SeriesLicenseController {
   @RequirePermission(Permission.ManageMetadataConfig)
   @Patch('series-releases/licensing')
   update(@Body() dto: UpdateSeriesLicensingSettingsDto): Promise<SeriesLicensingOverview> {
-    return this.service.setLibraries(dto.libraryIds);
+    return this.service.updateSettings({ libraryIds: dto.libraryIds, checkEveryDays: dto.checkEveryDays });
   }
 
   @RequirePermission(Permission.ManageMetadataConfig)
