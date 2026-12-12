@@ -163,6 +163,21 @@ describe('ReleaseAgendaView', () => {
     expect(wrapper.text()).toContain('4 tracked series · 2 volumes waiting')
   })
 
+  it('drops the months when sorted by series name, keeping Check due on top', async () => {
+    const body = overview()
+    body.series.push(series({ seriesId: 11, name: 'Zeta', releases: [{ id: 9, volume: '1', releaseDate: '2026-11-20', note: null }] }))
+    body.series.push(series({ seriesId: 12, name: 'Beta', releases: [{ id: 10, volume: '1', releaseDate: '2027-03-01', note: null }] }))
+
+    const byDate = await mountView(body)
+    expect(headings(byDate.wrapper)).toEqual(['Check due', 'November 2026', 'March 2027'])
+    expect(cardNames(byDate.wrapper)).toEqual(['Check Series', 'Aki Sora', 'Zeta', 'Beta'])
+
+    resetReleaseOverviewForTests()
+    const byName = await mountView(body, { sort: 'name' })
+    expect(headings(byName.wrapper)).toEqual(['Check due'])
+    expect(cardNames(byName.wrapper)).toEqual(['Check Series', 'Aki Sora', 'Beta', 'Zeta'])
+  })
+
   it('counts series per tab and keeps No date and Up to date in their own tabs', async () => {
     const { wrapper, router } = await mountView()
 

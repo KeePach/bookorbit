@@ -121,19 +121,26 @@ describe('sorting and grouping', () => {
     expect(names(sortItems(upcoming, 'upcoming', 'date', 'desc'))).toEqual(['Ayako', 'Asobi Asobase', 'Aria', 'Betrayed by the Hero'])
   })
 
-  it('sorts by name inside a month, never across months', () => {
-    const december = [
-      ...buildUpcomingItems(
-        [
-          series({ seriesId: 11, name: 'Zeta', releases: [volume(1, '1', '2026-12-14')] }),
-          series({ seriesId: 12, name: 'Alpha', releases: [volume(2, '1', '2026-12-30')] }),
-          series({ seriesId: 13, name: 'Beta', releases: [volume(3, '1', '2027-01-02')] }),
-        ],
-        NOW,
-      ),
-    ]
-    expect(names(sortItems(december, 'upcoming', 'name', 'asc'))).toEqual(['Alpha', 'Zeta', 'Beta'])
-    expect(names(sortItems(december, 'upcoming', 'date', 'asc'))).toEqual(['Zeta', 'Alpha', 'Beta'])
+  it('sorts A to Z inside each month by release date, and as one list by series name', () => {
+    const cards = buildUpcomingItems(
+      [
+        series({ seriesId: 11, name: 'Zeta', releases: [volume(1, '1', '2026-12-14')] }),
+        series({ seriesId: 12, name: 'Alpha', releases: [volume(2, '1', '2026-12-30')] }),
+        series({ seriesId: 13, name: 'Beta', releases: [volume(3, '1', '2027-01-02')] }),
+        series({ seriesId: 14, name: 'Mid', checkedAt: '2026-01-01' }),
+      ],
+      NOW,
+    )
+    expect(names(sortItems(cards, 'upcoming', 'date', 'asc'))).toEqual(['Mid', 'Alpha', 'Zeta', 'Beta'])
+    // Newest months first; still A to Z inside each.
+    expect(names(sortItems(cards, 'upcoming', 'date', 'desc'))).toEqual(['Mid', 'Beta', 'Alpha', 'Zeta'])
+    // By name, Check due stays on top and the rest is one list.
+    expect(names(sortItems(cards, 'upcoming', 'name', 'asc'))).toEqual(['Mid', 'Alpha', 'Beta', 'Zeta'])
+    expect(names(sortItems(cards, 'upcoming', 'name', 'desc'))).toEqual(['Mid', 'Zeta', 'Beta', 'Alpha'])
+    expect(groupItems(sortItems(cards, 'upcoming', 'name', 'asc'), 'upcoming', 'name').map((group) => [group.type, group.items.length])).toEqual([
+      ['check', 1],
+      ['all', 3],
+    ])
   })
 
   it('sorts No date by the day tracking started, newest first, and Up to date by the next check', () => {

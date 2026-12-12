@@ -148,8 +148,9 @@ function monthKey(day: Date): number {
 
 /**
  * The cards of a tab in page order.
- * - Upcoming: the Check due cards first (A to Z) whatever the direction, then the dated cards month by
- *   month; the direction sets the order of the months and, inside one, of the dates or names.
+ * - Upcoming: the Check due cards first (A to Z) whatever the sort, then the dated cards. By release
+ *   date: month by month (the direction sets the order of the months), A to Z inside each month. By
+ *   series name: one A to Z list (Z to A when reversed), no months.
  * - No date: by the day tracking started (newest first by default) or by name.
  * - Up to date: by the next check (soonest first by default) or by name.
  */
@@ -161,10 +162,10 @@ export function sortItems(items: readonly UpcomingItem[], tab: UpcomingTab, sort
     const dated = list
       .filter((item) => item.day !== null)
       .sort((a, b) => {
+        if (sort === 'name') return sign * byName(a, b) || a.day!.getTime() - b.day!.getTime()
         const month = monthKey(a.day!) - monthKey(b.day!)
         if (month !== 0) return sign * month
-        if (sort === 'name') return sign * byName(a, b) || a.day!.getTime() - b.day!.getTime()
-        return sign * (a.day!.getTime() - b.day!.getTime()) || byName(a, b)
+        return byName(a, b) || a.day!.getTime() - b.day!.getTime()
       })
     return [...checks, ...dated]
   }
@@ -182,8 +183,11 @@ export interface UpcomingGroup {
   items: UpcomingItem[]
 }
 
-/** Upcoming: the Check due row, then one group per month, in the order given. Other tabs: one run. */
-export function groupItems(items: readonly UpcomingItem[], tab: UpcomingTab): UpcomingGroup[] {
+/**
+ * Upcoming by release date: the Check due row, then one group per month, in the order given.
+ * Upcoming by series name: the Check due row, then one run with no heading. Other tabs: one run.
+ */
+export function groupItems(items: readonly UpcomingItem[], tab: UpcomingTab, sort: UpcomingSort = 'date'): UpcomingGroup[] {
   if (items.length === 0) return []
   if (tab !== 'upcoming') return [{ key: 'all', type: 'all', day: null, items: [...items] }]
   const groups: UpcomingGroup[] = []
@@ -192,6 +196,11 @@ export function groupItems(items: readonly UpcomingItem[], tab: UpcomingTab): Up
     if (item.kind === 'check' || !item.day) {
       if (last?.type === 'check') last.items.push(item)
       else groups.push({ key: 'check', type: 'check', day: null, items: [item] })
+      continue
+    }
+    if (sort === 'name') {
+      if (last?.type === 'all') last.items.push(item)
+      else groups.push({ key: 'all', type: 'all', day: null, items: [item] })
       continue
     }
     const key = `month-${item.day.getFullYear()}-${item.day.getMonth()}`

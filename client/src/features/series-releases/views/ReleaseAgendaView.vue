@@ -118,7 +118,9 @@ const inTab = computed(() => narrowed.value.filter((item) => tabOf(item) === sta
 const ordered = computed(() => sortItems(inTab.value, state.value.tab, state.value.sort, state.value.order))
 
 /** Per group, how many cards it holds in all, so a heading counts right while the page is still filling in. */
-const groupTotals = computed(() => new Map(groupItems(ordered.value, state.value.tab).map((group) => [group.key, group.items.length])))
+const groupTotals = computed(
+  () => new Map(groupItems(ordered.value, state.value.tab, state.value.sort).map((group) => [group.key, group.items.length])),
+)
 
 const shownCount = ref(PAGE_SIZE)
 watch(
@@ -127,7 +129,7 @@ watch(
     shownCount.value = PAGE_SIZE
   },
 )
-const groups = computed(() => groupItems(ordered.value.slice(0, shownCount.value), state.value.tab))
+const groups = computed(() => groupItems(ordered.value.slice(0, shownCount.value), state.value.tab, state.value.sort))
 const hasMore = computed(() => ordered.value.length > shownCount.value)
 
 const sentinel = ref<HTMLElement | null>(null)
