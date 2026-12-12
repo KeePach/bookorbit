@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { CalendarCheck, CalendarClock, ExternalLink, PackageCheck } from '@lucide/vue'
+import { CalendarCheck, CalendarClock, ExternalLink, ImageOff, PackageCheck } from '@lucide/vue'
 import type { SeriesReleaseOverviewRelease } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
 import { cn } from '@/lib/utils'
@@ -70,6 +70,12 @@ const canCheck = computed(() => props.editable && (props.item.kind === 'check' |
           @click="editable && item.anchor && emit('edit', item, item.anchor)"
         >
           {{ detail }}<template v-if="item.anchor?.note"> &middot; {{ item.anchor.note }}</template>
+          <ImageOff
+            v-if="item.anchor && item.coverChecks.includes(item.anchor.id)"
+            :size="11"
+            class="ml-0.5 inline align-[-1px]"
+            :aria-label="t('seriesReleases.cover.due')"
+          />
         </component>
         <UpcomingVolumeChips
           v-if="item.releases.length > 1"

@@ -94,9 +94,9 @@ function closeDialog() {
   if (!saving.value) dialogOpen.value = false
 }
 
-function saveError(reason: unknown): string {
+function saveError(reason: unknown, volume: string): string {
   return reason instanceof ApiError && reason.status === 409
-    ? t('seriesReleases.errors.duplicate')
+    ? t('seriesReleases.errors.duplicate', { volume })
     : errorMessage(reason, 'seriesReleases.errors.save')
 }
 
@@ -107,7 +107,21 @@ async function handleSubmit(input: SeriesReleaseInput) {
     else await add(input)
     dialogOpen.value = false
   } catch (reason) {
-    dialogError.value = saveError(reason)
+    dialogError.value = saveError(reason, input.volume)
+  }
+}
+
+/** "Checked, no cover yet": the volume's cover reminder starts over with the same number of days. */
+async function handleCoverChecked() {
+  const release = editing.value
+  if (!release) return
+  dialogError.value = null
+  try {
+    await update(release.id, { coverCheckedToday: true })
+    dialogOpen.value = false
+    toast.success(t('seriesReleases.cover.restarted', { volume: release.volume, count: release.coverCheckDays ?? 0 }))
+  } catch (reason) {
+    dialogError.value = errorMessage(reason, 'seriesReleases.errors.save')
   }
 }
 
@@ -277,6 +291,7 @@ async function handleBackupChosen(event: Event) {
       :error="dialogError"
       @submit="handleSubmit"
       @collect="handleCollect"
+      @cover-checked="handleCoverChecked"
       @remove="handleRemove"
       @cancel="closeDialog"
     />

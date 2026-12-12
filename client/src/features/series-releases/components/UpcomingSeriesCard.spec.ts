@@ -90,6 +90,19 @@ describe('UpcomingSeriesCard', () => {
     expect(reader.find('[data-testid="upcoming-card-checked"]').exists()).toBe(false)
   })
 
+  it('marks a volume due for a cover check without changing the status', () => {
+    const due = { ...volume(2, '2027-01-12'), coverCheckDays: 7, coverCheckedAt: '2026-11-01' }
+    const later = { ...volume(3, '2027-02-12'), coverCheckDays: 7, coverCheckedAt: '2026-11-01' }
+    const wrapper = mountCard({ item: item({ releases: [due, later] }) })
+
+    expect(wrapper.get('[data-testid="upcoming-card-cover-check"]').text()).toBe('Cover')
+    expect(wrapper.get('[data-testid="upcoming-card-pill"]').text()).toBe('Jan 12')
+    expect(wrapper.find('[data-testid="upcoming-volume-chip-cover"]').exists()).toBe(true)
+
+    const quiet = mountCard({ item: item({ releases: [volume(2, '2027-01-12')] }) })
+    expect(quiet.find('[data-testid="upcoming-card-cover-check"]').exists()).toBe(false)
+  })
+
   it('counts down to the next check while Up to date', () => {
     const wrapper = mountCard({ item: item({ checkedAt: '2026-12-10' }) })
 

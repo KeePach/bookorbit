@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { CalendarCheck, PackageCheck } from '@lucide/vue'
+import { CalendarCheck, ImageOff, PackageCheck } from '@lucide/vue'
 import type { SeriesReleaseOverviewRelease } from '@bookorbit/types'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
@@ -125,6 +125,15 @@ const location = computed(() => ({ name: 'series-detail', params: { seriesId: pr
         >
           {{ pill }}
         </span>
+        <span
+          v-if="item.coverChecks.length > 0"
+          class="absolute left-1 top-1 z-20 inline-flex items-center gap-0.5 rounded-full bg-black/65 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+          :title="t('seriesReleases.cover.dueTitle', { count: item.coverChecks.length })"
+          data-testid="upcoming-card-cover-check"
+        >
+          <ImageOff :size="10" aria-hidden="true" />
+          {{ t('seriesReleases.cover.badge') }}
+        </span>
         <div class="pointer-events-none absolute inset-0 z-30 rounded-md border-2" :class="frame.class" :style="frame.style" aria-hidden="true" />
       </div>
     </RouterLink>
@@ -153,6 +162,12 @@ const location = computed(() => ({ name: 'series-detail', params: { seriesId: pr
         @click="editable && item.anchor && emit('edit', item, item.anchor)"
       >
         {{ detail }}
+        <ImageOff
+          v-if="item.anchor && item.coverChecks.includes(item.anchor.id)"
+          :size="11"
+          class="ml-0.5 inline align-[-1px]"
+          :aria-label="t('seriesReleases.cover.due')"
+        />
       </component>
       <div v-if="canCollect || canCheck" class="mt-auto flex flex-wrap gap-1.5 pt-1">
         <button

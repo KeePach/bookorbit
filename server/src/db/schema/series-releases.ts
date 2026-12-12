@@ -39,6 +39,9 @@ export const seriesReleases = pgTable(
     note: varchar('note', { length: 1000 }),
     // An https link or a small inline picture; the limit matches SERIES_RELEASE_COVER_MAX_LENGTH.
     cover: text('cover'),
+    // While there is no cover: look for one every this many days (set per volume by the user), counted from cover_checked_at.
+    coverCheckDays: integer('cover_check_days'),
+    coverCheckedAt: date('cover_checked_at', { mode: 'string' }),
     status: varchar('status', { length: 12 }).$type<'upcoming' | 'collected' | 'skipped'>().notNull().default('upcoming'),
     // How far the reminders got for this volume ('soon', then 'today'), so each fires once.
     notifiedStage: varchar('notified_stage', { length: 10 }).$type<'soon' | 'today'>(),

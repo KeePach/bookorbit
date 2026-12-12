@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import {
+  SERIES_RELEASE_COVER_CHECK_DAYS_MAX,
   SERIES_RELEASE_MAX_OPEN_PER_SERIES,
   SERIES_RELEASE_NOTE_MAX_LENGTH,
   SERIES_RELEASE_VOLUME_MAX_LENGTH,
@@ -27,7 +28,7 @@ import { toSeriesLicense } from './series-license.service';
 import { SeriesReleaseRepository, type SeriesReleasePatch, type SeriesReleaseTrackingPatch } from './series-release.repository';
 import { isIsoDate, normalizeCover, normalizeHttpUrl, todayIso } from './series-release.validation';
 
-type ReleaseFields = Pick<SeriesReleasePatch, 'releaseDate' | 'note' | 'cover'>;
+type ReleaseFields = Pick<SeriesReleasePatch, 'releaseDate' | 'note' | 'cover' | 'coverCheckDays'>;
 
 export function toSeriesRelease(row: SeriesReleaseRow): SeriesRelease {
   return {
@@ -37,6 +38,8 @@ export function toSeriesRelease(row: SeriesReleaseRow): SeriesRelease {
     releaseDate: row.releaseDate,
     note: row.note,
     cover: row.cover,
+    coverCheckDays: row.coverCheckDays,
+    coverCheckedAt: row.coverCheckedAt,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -105,6 +108,8 @@ export class SeriesReleaseService {
         releaseDate: row.releaseDate,
         note: row.note,
         coverVersion: row.hasCover ? row.updatedAt.getTime() : null,
+        coverCheckDays: row.coverCheckDays,
+        coverCheckedAt: row.coverCheckedAt,
       });
       releasesBySeries.set(row.seriesId, list);
     }
@@ -173,6 +178,7 @@ export class SeriesReleaseService {
     const volume = this.readVolume(dto.volume);
     // A volume is tracked once its date is announced; "nothing announced yet" is the series' status.
     if (!fields.releaseDate) throw new BadRequestException('releaseDate is required');
+    await this.clearDatelessLeftover(seriesId, volume, null);
     if ((await this.releaseRepo.countByStatus(seriesId, 'upcoming')) >= SERIES_RELEASE_MAX_OPEN_PER_SERIES) {
       throw new BadRequestException(`A series can hold at most ${SERIES_RELEASE_MAX_OPEN_PER_SERIES} upcoming volumes`);
     }
@@ -185,9 +191,12 @@ export class SeriesReleaseService {
       releaseDate: fields.releaseDate ?? null,
       note: fields.note ?? null,
       cover: fields.cover ?? null,
+      // The cover reminder's wait starts the day it is set.
+      coverCheckDays: fields.coverCheckDays ?? null,
+      coverCheckedAt: fields.coverCheckDays ? todayIso() : null,
       createdBy: user.id,
     });
-    if (!row) throw new ConflictException('This volume is already listed as upcoming');
+    if (!row) throw new ConflictException(`${volume} is already an upcoming volume of this series`);
     return toSeriesRelease(row);
   }
 
@@ -200,10 +209,17 @@ export class SeriesReleaseService {
     if (patch.releaseDate === null) throw new BadRequestException('releaseDate is required');
     if (dto.volume !== undefined) patch.volume = this.readVolume(dto.volume);
     if (dto.status !== undefined) patch.status = dto.status;
+    // A new or changed number of days starts the cover reminder over; the same number leaves it running.
+    if (patch.coverCheckDays !== undefined) {
+      if (patch.coverCheckDays === null) patch.coverCheckedAt = null;
+      else if (patch.coverCheckDays !== existing.coverCheckDays || existing.coverCheckedAt === null) patch.coverCheckedAt = todayIso();
+    }
+    if (dto.coverCheckedToday === true) patch.coverCheckedAt = todayIso();
     if (Object.keys(patch).length === 0) return toSeriesRelease(existing);
+    if (patch.volume !== undefined && patch.volume !== existing.volume) await this.clearDatelessLeftover(seriesId, patch.volume, releaseId);
 
     const row = await this.releaseRepo.update(seriesId, releaseId, patch);
-    if (row === 'conflict') throw new ConflictException('This volume is already listed as upcoming');
+    if (row === 'conflict') throw new ConflictException(`${patch.volume ?? existing.volume} is already an upcoming volume of this series`);
     if (!row) throw new NotFoundException('Release not found');
     return toSeriesRelease(row);
   }
@@ -313,6 +329,16 @@ export class SeriesReleaseService {
     return row ? 'imported' : 'already_listed';
   }
 
+  /**
+   * Before dates were required, Got it opened the next volume with no date ("Vol. 7"). Such a leftover
+   * holds its label, so adding or renaming a volume to that label would clash with it; it gives way
+   * instead. A volume with a date keeps its label and the clash is reported.
+   */
+  private async clearDatelessLeftover(seriesId: number, volume: string, keepId: number | null): Promise<void> {
+    const holder = await this.releaseRepo.findOpenByVolume(seriesId, volume);
+    if (holder && holder.id !== keepId && holder.releaseDate === null) await this.releaseRepo.delete(seriesId, holder.id);
+  }
+
   /** Null for an empty value; a value that is not an http or https link is refused rather than dropped. */
   private readUrl(input: string | null): string | null {
     const value = text(input);
@@ -328,7 +354,12 @@ export class SeriesReleaseService {
   }
 
   /** Only the fields the caller sent: `undefined` leaves a field alone and `null` or an empty string clears it. */
-  private readFields(input: { releaseDate?: string | null; note?: string | null; cover?: string | null }): ReleaseFields {
+  private readFields(input: {
+    releaseDate?: string | null;
+    note?: string | null;
+    cover?: string | null;
+    coverCheckDays?: number | null;
+  }): ReleaseFields {
     const fields: ReleaseFields = {};
 
     if (input.releaseDate !== undefined) {
@@ -342,6 +373,13 @@ export class SeriesReleaseService {
       const cover = normalizeCover(value);
       if (value && !cover) throw new BadRequestException('cover must be an https link or a small inline jpeg, png or webp image');
       fields.cover = cover;
+    }
+    if (input.coverCheckDays !== undefined) {
+      const days = input.coverCheckDays;
+      if (days !== null && (!Number.isInteger(days) || days < 1 || days > SERIES_RELEASE_COVER_CHECK_DAYS_MAX)) {
+        throw new BadRequestException(`coverCheckDays must be a whole number from 1 to ${SERIES_RELEASE_COVER_CHECK_DAYS_MAX}, or null`);
+      }
+      fields.coverCheckDays = days;
     }
     return fields;
   }

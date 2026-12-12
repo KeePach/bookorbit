@@ -36,6 +36,8 @@ function makeRow(overrides?: Partial<SeriesReleaseRow>): SeriesReleaseRow {
     releaseDate: '2026-12-19',
     note: null,
     cover: null,
+    coverCheckDays: null,
+    coverCheckedAt: null,
     status: 'upcoming',
     notifiedStage: null,
     createdBy: 7,
@@ -68,6 +70,7 @@ function makeService(options: { visible?: number[]; editable?: number[]; seriesL
     listSeriesFacts: vi.fn().mockResolvedValue(new Map()),
     findCover: vi.fn().mockResolvedValue(null),
     hasHistory: vi.fn().mockResolvedValue(false),
+    findOpenByVolume: vi.fn().mockResolvedValue(null),
   };
   const seriesRepo = {
     // Series 3 lives in `seriesLibraries`; every other id does not exist.
@@ -165,9 +168,36 @@ describe('SeriesReleaseService', () => {
         releaseDate: '2026-12-19',
         note: 'preorder',
         cover: null,
+        coverCheckDays: null,
+        coverCheckedAt: null,
         createdBy: 7,
       });
       expect(result.volume).toBe('6');
+    });
+
+    it('starts a cover reminder the day it is set', async () => {
+      const { service, releaseRepo } = makeService();
+
+      await service.create(makeUser(), 3, createDto({ coverCheckDays: 14 }));
+
+      expect(releaseRepo.insert.mock.calls[0][0]).toMatchObject({ coverCheckDays: 14, coverCheckedAt: '2026-11-14' });
+      await expect(service.create(makeUser(), 3, createDto({ coverCheckDays: 0 }))).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.create(makeUser(), 3, createDto({ coverCheckDays: 2.5 }))).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('takes the label of a dateless leftover, but not of a dated volume', async () => {
+      const { service, releaseRepo } = makeService();
+      releaseRepo.findOpenByVolume.mockResolvedValueOnce(makeRow({ id: 9, volume: '6', releaseDate: null }));
+
+      await service.create(makeUser(), 3, createDto());
+      expect(releaseRepo.findOpenByVolume).toHaveBeenCalledWith(3, '6');
+      expect(releaseRepo.delete).toHaveBeenCalledWith(3, 9);
+
+      releaseRepo.delete.mockClear();
+      releaseRepo.findOpenByVolume.mockResolvedValueOnce(makeRow({ id: 9, volume: '6' }));
+      releaseRepo.insert.mockResolvedValueOnce(null);
+      await expect(service.create(makeUser(), 3, createDto())).rejects.toThrow('6 is already an upcoming volume of this series');
+      expect(releaseRepo.delete).not.toHaveBeenCalled();
     });
 
     it('refuses a caller who can only read the series', async () => {
@@ -225,6 +255,42 @@ describe('SeriesReleaseService', () => {
       await service.update(makeUser(), 3, 1, { releaseDate: '2027-01-12', note: null });
 
       expect(releaseRepo.update).toHaveBeenCalledWith(3, 1, { releaseDate: '2027-01-12', note: null });
+    });
+
+    it('renames over a dateless leftover with the same label', async () => {
+      const { service, releaseRepo } = makeService();
+      releaseRepo.findOpenByVolume.mockResolvedValueOnce(makeRow({ id: 9, volume: 'Vol. 7', releaseDate: null }));
+
+      await service.update(makeUser(), 3, 1, { volume: 'Vol. 7' });
+
+      expect(releaseRepo.delete).toHaveBeenCalledWith(3, 9);
+      expect(releaseRepo.update).toHaveBeenCalledWith(3, 1, { volume: 'Vol. 7' });
+    });
+
+    it('keeps a dated volume that holds the new label and names the clash', async () => {
+      const { service, releaseRepo } = makeService();
+      releaseRepo.findOpenByVolume.mockResolvedValueOnce(makeRow({ id: 9, volume: 'Vol. 7' }));
+      releaseRepo.update.mockResolvedValueOnce('conflict');
+
+      await expect(service.update(makeUser(), 3, 1, { volume: 'Vol. 7' })).rejects.toThrow('Vol. 7 is already an upcoming volume of this series');
+      expect(releaseRepo.delete).not.toHaveBeenCalled();
+    });
+
+    it('starts the cover reminder over when its days change or on "checked, no cover yet", not when they stay', async () => {
+      const { service, releaseRepo } = makeService();
+      releaseRepo.findById.mockResolvedValue(makeRow({ coverCheckDays: 14, coverCheckedAt: '2026-11-01' }));
+
+      await service.update(makeUser(), 3, 1, { coverCheckDays: 14, note: 'x' });
+      expect(releaseRepo.update).toHaveBeenLastCalledWith(3, 1, { coverCheckDays: 14, note: 'x' });
+
+      await service.update(makeUser(), 3, 1, { coverCheckDays: 30 });
+      expect(releaseRepo.update).toHaveBeenLastCalledWith(3, 1, { coverCheckDays: 30, coverCheckedAt: '2026-11-14' });
+
+      await service.update(makeUser(), 3, 1, { coverCheckedToday: true });
+      expect(releaseRepo.update).toHaveBeenLastCalledWith(3, 1, { coverCheckedAt: '2026-11-14' });
+
+      await service.update(makeUser(), 3, 1, { coverCheckDays: null });
+      expect(releaseRepo.update).toHaveBeenLastCalledWith(3, 1, { coverCheckDays: null, coverCheckedAt: null });
     });
 
     it('refuses to clear the date', async () => {

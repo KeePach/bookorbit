@@ -13,6 +13,8 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
     releaseDate: '2026-12-19',
     note: 'Pre-order',
     cover: null,
+    coverCheckDays: null,
+    coverCheckedAt: null,
     status: 'upcoming',
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -61,8 +63,46 @@ describe('SeriesReleaseDialog', () => {
 
     await submit()
 
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: 'Vol. 7', releaseDate: '2027-01-12', note: null, cover: null }])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: 'Vol. 7', releaseDate: '2027-01-12', note: null, cover: null, coverCheckDays: null }])
     expect(dialog().textContent).not.toContain('Got it')
+  })
+
+  it('sets a cover reminder for a volume without a cover, and hides it once a cover is set', async () => {
+    const wrapper = await mountDialog()
+    await type('input[type="text"]', 'Vol. 7')
+    await type('input[type="date"]', '2027-01-12')
+    await type('[data-testid="cover-reminder-days"]', '14')
+
+    await submit()
+
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ coverCheckDays: 14 })
+    expect(dialog().querySelector('[data-testid="cover-checked"]')).toBeNull()
+
+    await type('input[type="url"]', 'https://img.example/7.jpg')
+    expect(dialog().querySelector('[data-testid="cover-reminder"]')).toBeNull()
+  })
+
+  it('does not submit a reminder that is not a whole number of days', async () => {
+    const wrapper = await mountDialog()
+    await type('input[type="text"]', 'Vol. 7')
+    await type('input[type="date"]', '2027-01-12')
+    await type('[data-testid="cover-reminder-days"]', '0')
+
+    await submit()
+
+    expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  it('offers "Checked, no cover yet" for a saved reminder and says when it is due', async () => {
+    const wrapper = await mountDialog({ release: release({ coverCheckDays: 14, coverCheckedAt: '2020-01-01' }) })
+    await flushPromises()
+
+    expect(field('[data-testid="cover-reminder-days"]').value).toBe('14')
+    expect(dialog().textContent).toContain("Time to look for this volume's cover.")
+    dialog().querySelector<HTMLButtonElement>('[data-testid="cover-checked"]')!.click()
+    await flushPromises()
+
+    expect(wrapper.emitted('coverChecked')).toHaveLength(1)
   })
 
   it('does not submit without a date', async () => {
@@ -93,7 +133,7 @@ describe('SeriesReleaseDialog', () => {
     expect(dialog().textContent).toContain('Delete')
 
     await submit()
-    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: '6', releaseDate: '2026-12-19', note: 'Pre-order', cover: null }])
+    expect(wrapper.emitted('submit')?.[0]).toEqual([{ volume: '6', releaseDate: '2026-12-19', note: 'Pre-order', cover: null, coverCheckDays: null }])
   })
 
   it('does not save a volume whose date was emptied', async () => {

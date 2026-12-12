@@ -16628,7 +16628,8 @@
         "out": "Out",
         "soon": "Soon",
         "scheduled": "Scheduled",
-        "check": "Check due"
+        "check": "Check due",
+        "cover": "Cover check"
       },
       "sort": {
         "label": "Sort by",
@@ -16684,6 +16685,19 @@
       "removedAll": "Volumes without a date deleted.",
       "someFailed": "{count, plural, one {# volume could not be deleted.} other {# volumes could not be deleted.}}"
     },
+    "cover": {
+      "badge": "Cover",
+      "due": "Look for a cover",
+      "dueTitle": "{count, plural, one {# volume needs a cover check} other {# volumes need a cover check}}",
+      "reminder": "Cover reminder",
+      "every": "Look for a cover every",
+      "days": "days",
+      "checked": "Checked, no cover yet",
+      "reminderHint": "Only for this volume and only while it has no cover. Leave it empty for no reminder. It never changes the series' status.",
+      "dueNow": "Time to look for this volume's cover.",
+      "nextIn": "{count, plural, one {Next look tomorrow.} other {Next look in # days.}}",
+      "restarted": "{count, plural, one {{volume}: next cover check tomorrow.} other {{volume}: next cover check in # days.}}"
+    },
     "import": {
       "done": "{imported, plural, one {# entry} other {# entries}} imported, {skipped} skipped.",
       "skippedHint": "Skipped entries had no matching series you can edit, no volume, no release date, or were already listed.",
@@ -16700,7 +16714,7 @@
       "collect": "Could not mark the volume as collected.",
       "tracking": "Could not change tracking for this series.",
       "import": "Could not import the backup.",
-      "duplicate": "This volume is already listed as upcoming.",
+      "duplicate": "{volume} is already an upcoming volume of this series.",
       "license": "Could not change the licensing override.",
       "licensing": "Could not reach the licensing check.",
       "mangabakaSync": "Could not reach the MangaBaka reading sync."

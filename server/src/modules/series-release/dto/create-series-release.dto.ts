@@ -1,7 +1,8 @@
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import {
+  SERIES_RELEASE_COVER_CHECK_DAYS_MAX,
   SERIES_RELEASE_COVER_MAX_LENGTH,
   SERIES_RELEASE_NOTE_MAX_LENGTH,
   SERIES_RELEASE_VOLUME_MAX_LENGTH,
@@ -32,4 +33,12 @@ export class CreateSeriesReleaseDto implements SeriesReleaseInput {
   @IsString()
   @MaxLength(SERIES_RELEASE_COVER_MAX_LENGTH)
   cover?: string | null;
+
+  /** Null turns the cover reminder off. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(SERIES_RELEASE_COVER_CHECK_DAYS_MAX)
+  coverCheckDays?: number | null;
 }

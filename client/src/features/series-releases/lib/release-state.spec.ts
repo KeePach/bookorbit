@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { CHECK_EVERY_DAYS, datedReleases, daysUntil, isCheckDue, parseLocalDay, releaseState, seriesStatus, trackedKind } from './release-state'
+import {
+  CHECK_EVERY_DAYS,
+  coverCheckInDays,
+  datedReleases,
+  daysUntil,
+  isCheckDue,
+  isCoverCheckDue,
+  parseLocalDay,
+  releaseState,
+  seriesStatus,
+  trackedKind,
+} from './release-state'
 
 const NOW = new Date(2026, 10, 14, 15, 30)
 
@@ -112,5 +123,22 @@ describe('trackedKind', () => {
   it('is the kind of the series status', () => {
     expect(trackedKind({ finished: false, checkedAt: '2026-11-10', started: false, releases: [] }, NOW)).toBe('undated')
     expect(trackedKind({ finished: false, checkedAt: '2026-11-10', releases: [{ releaseDate: '2026-11-20' }] }, NOW)).toBe('soon')
+  })
+})
+
+describe('cover checks', () => {
+  it('counts the days from the last start over, for a volume without a cover', () => {
+    expect(coverCheckInDays({ hasCover: false, coverCheckDays: 14, coverCheckedAt: '2026-11-10' }, NOW)).toBe(10)
+    expect(isCoverCheckDue({ hasCover: false, coverCheckDays: 14, coverCheckedAt: '2026-11-10' }, NOW)).toBe(false)
+    expect(isCoverCheckDue({ hasCover: false, coverCheckDays: 4, coverCheckedAt: '2026-11-10' }, NOW)).toBe(true)
+  })
+
+  it('has nothing to say once a cover is in, or without a reminder', () => {
+    expect(coverCheckInDays({ hasCover: true, coverCheckDays: 4, coverCheckedAt: '2026-01-01' }, NOW)).toBeNull()
+    expect(coverCheckInDays({ hasCover: false, coverCheckDays: null, coverCheckedAt: '2026-01-01' }, NOW)).toBeNull()
+  })
+
+  it('is due for a volume already out that still has no cover', () => {
+    expect(isCoverCheckDue({ hasCover: false, coverCheckDays: 7, coverCheckedAt: '2025-07-01' }, NOW)).toBe(true)
   })
 })

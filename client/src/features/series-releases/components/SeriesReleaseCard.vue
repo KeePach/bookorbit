@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CalendarClock } from '@lucide/vue'
+import { CalendarClock, ImageOff } from '@lucide/vue'
 import type { SeriesRelease } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
 import { useReleaseColors } from '../composables/useReleaseColors'
-import { daysUntil, parseLocalDay, releaseState, type ReleaseState } from '../lib/release-state'
+import { daysUntil, isCoverCheckDue, parseLocalDay, releaseState, type ReleaseState } from '../lib/release-state'
 import { isCustomColor, tint } from '../lib/release-style'
 
 const props = defineProps<{
@@ -64,6 +64,14 @@ const pillStyle = computed(() =>
   custom.value ? { borderColor: tint(custom.value, 40), backgroundColor: tint(custom.value, 10), color: custom.value } : {},
 )
 
+/** This volume's "look for a cover" reminder is due. A mark, not a status. */
+const coverDue = computed(() =>
+  isCoverCheckDue(
+    { hasCover: props.release.cover !== null, coverCheckDays: props.release.coverCheckDays, coverCheckedAt: props.release.coverCheckedAt },
+    props.now,
+  ),
+)
+
 const cover = computed(() => (props.release.cover && /^(https:\/\/|data:image\/)/i.test(props.release.cover) ? props.release.cover : null))
 </script>
 
@@ -96,6 +104,10 @@ const cover = computed(() => (props.release.cover && /^(https:\/\/|data:image\/)
         <span class="truncate">{{ statusLabel }}</span>
       </span>
     </component>
+    <p v-if="coverDue" class="flex items-center gap-1 text-[11px] text-muted-foreground" data-testid="series-release-cover-check">
+      <ImageOff :size="11" aria-hidden="true" />
+      {{ t('seriesReleases.cover.due') }}
+    </p>
     <p v-if="release.note" class="line-clamp-2 text-[11px] text-muted-foreground">{{ release.note }}</p>
   </div>
 </template>

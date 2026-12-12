@@ -5,6 +5,8 @@ import type { SeriesReleaseOverviewRelease } from '@bookorbit/types'
 import { cn } from '@/lib/utils'
 import { useReleaseColors } from '../composables/useReleaseColors'
 import { chipStyle, dotStyle } from '../lib/release-style'
+import { ImageOff } from '@lucide/vue'
+import { isCoverCheckDue, overviewCoverCheck } from '../lib/release-state'
 import { chipState, volumeLine } from '../lib/upcoming-labels'
 
 /**
@@ -46,7 +48,12 @@ const others = computed(() => props.releases.filter((release) => release.id !== 
 const chips = computed(() =>
   others.value.slice(0, props.maxChips).map((release) => {
     const state = chipState(release, props.now)
-    return { release, label: volumeLine(release, false), style: chipStyle(state, looks.value[state]) }
+    return {
+      release,
+      label: volumeLine(release, false),
+      style: chipStyle(state, looks.value[state]),
+      coverDue: isCoverCheckDue(overviewCoverCheck(release), props.now),
+    }
   }),
 )
 const hidden = computed(() => Math.max(others.value.length - props.maxChips, 0))
@@ -94,6 +101,13 @@ const hiddenTitle = computed(() =>
         @click="editable && emit('select', chip.release)"
       >
         <span class="truncate">{{ chip.label }}</span>
+        <ImageOff
+          v-if="chip.coverDue"
+          :size="10"
+          class="ml-1 shrink-0"
+          :aria-label="t('seriesReleases.cover.due')"
+          data-testid="upcoming-volume-chip-cover"
+        />
       </component>
       <span v-if="hidden > 0" class="text-[11px] font-medium text-muted-foreground" :title="hiddenTitle">
         {{ t('seriesReleases.upcoming.moreVolumes', { count: hidden }) }}

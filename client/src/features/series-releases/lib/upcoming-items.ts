@@ -1,5 +1,5 @@
 import type { SeriesReleaseOverviewRelease, SeriesReleaseOverviewSeries } from '@bookorbit/types'
-import { CHECK_EVERY_DAYS, parseLocalDay, seriesStatus, type TrackedReleaseKind } from './release-state'
+import { CHECK_EVERY_DAYS, isCoverCheckDue, overviewCoverCheck, parseLocalDay, seriesStatus, type TrackedReleaseKind } from './release-state'
 
 /**
  * One card on the Upcoming page: one tracked series. A series waiting on several volumes shows once,
@@ -16,6 +16,8 @@ export interface UpcomingItem {
   day: Date | null
   /** Every dated volume waiting, oldest first, the anchor included. */
   releases: SeriesReleaseOverviewRelease[]
+  /** The waiting volumes whose "look for a cover" reminder is due. Not a status: the card keeps its own. */
+  coverChecks: number[]
   /** Up to date: days until the next check is due (zero or less once due). */
   checkInDays: number | null
   /** The day tracking started, `YYYY-MM-DD`. */
@@ -30,8 +32,8 @@ export interface UpcomingItem {
 export const UPCOMING_TABS = ['upcoming', 'nodate', 'uptodate', 'options'] as const
 export type UpcomingTab = (typeof UPCOMING_TABS)[number]
 
-/** Status chips inside the Upcoming tab. */
-export const UPCOMING_FILTERS = ['all', 'out', 'soon', 'scheduled', 'check'] as const
+/** Chips inside the Upcoming tab: the statuses, then the series with a cover to look for. */
+export const UPCOMING_FILTERS = ['all', 'out', 'soon', 'scheduled', 'check', 'cover'] as const
 export type UpcomingFilter = (typeof UPCOMING_FILTERS)[number]
 
 /** Sort fields per tab, the first being the default. */
@@ -50,7 +52,7 @@ export function defaultOrder(sort: UpcomingSort): 'asc' | 'desc' {
 
 export type UpcomingView = 'grid' | 'list'
 
-const FILTER_KINDS: Record<Exclude<UpcomingFilter, 'all'>, readonly TrackedReleaseKind[]> = {
+const FILTER_KINDS: Record<Exclude<UpcomingFilter, 'all' | 'cover'>, readonly TrackedReleaseKind[]> = {
   out: ['today', 'overdue'],
   soon: ['soon'],
   scheduled: ['scheduled'],
@@ -87,6 +89,7 @@ export function buildUpcomingItems(
       anchor: status.anchor,
       day: status.anchor?.releaseDate ? parseLocalDay(status.anchor.releaseDate) : null,
       releases,
+      coverChecks: releases.filter((release) => isCoverCheckDue(overviewCoverCheck(release), now)).map((release) => release.id),
       checkInDays: status.checkInDays,
       trackedSince: entry.trackedSince ?? null,
       storeUrl: entry.storeUrl ?? null,
@@ -98,7 +101,9 @@ export function buildUpcomingItems(
 }
 
 export function matchesFilter(item: UpcomingItem, filter: UpcomingFilter): boolean {
-  return filter === 'all' || FILTER_KINDS[filter].includes(item.kind)
+  if (filter === 'all') return true
+  if (filter === 'cover') return item.coverChecks.length > 0
+  return FILTER_KINDS[filter].includes(item.kind)
 }
 
 export interface UpcomingNarrowing {

@@ -50,7 +50,7 @@ function close(): void {
   emit('close')
 }
 
-async function run(action: () => Promise<unknown>, fallbackKey: string, done?: () => void): Promise<void> {
+async function run(action: () => Promise<unknown>, fallbackKey: string, done?: () => void, volume = release.value?.volume ?? ''): Promise<void> {
   error.value = null
   try {
     await action()
@@ -59,12 +59,13 @@ async function run(action: () => Promise<unknown>, fallbackKey: string, done?: (
     emit('changed')
     emit('close')
   } catch (reason) {
-    error.value = reason instanceof ApiError && reason.status === 409 ? t('seriesReleases.errors.duplicate') : errorMessage(reason, fallbackKey)
+    error.value =
+      reason instanceof ApiError && reason.status === 409 ? t('seriesReleases.errors.duplicate', { volume }) : errorMessage(reason, fallbackKey)
   }
 }
 
 function handleSubmit(input: SeriesReleaseInput): Promise<void> {
-  return run(() => update(props.target!.releaseId, input), 'seriesReleases.errors.save')
+  return run(() => update(props.target!.releaseId, input), 'seriesReleases.errors.save', undefined, input.volume)
 }
 
 function handleCollect(): Promise<void> {
@@ -73,6 +74,17 @@ function handleCollect(): Promise<void> {
     () => collect(props.target!.releaseId),
     'seriesReleases.errors.collect',
     () => toast.success(t('seriesReleases.toast.collected', { volume })),
+  )
+}
+
+/** "Checked, no cover yet": the volume's cover reminder starts over with the same number of days. */
+function handleCoverChecked(): Promise<void> {
+  const volume = release.value?.volume ?? ''
+  const days = release.value?.coverCheckDays ?? 0
+  return run(
+    () => update(props.target!.releaseId, { coverCheckedToday: true }),
+    'seriesReleases.errors.save',
+    () => toast.success(t('seriesReleases.cover.restarted', { volume, count: days })),
   )
 }
 
@@ -89,6 +101,7 @@ function handleRemove(): Promise<void> {
     :error="error"
     @submit="handleSubmit"
     @collect="handleCollect"
+    @cover-checked="handleCoverChecked"
     @remove="handleRemove"
     @cancel="close"
   />

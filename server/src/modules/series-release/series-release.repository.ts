@@ -31,6 +31,8 @@ export interface OpenReleaseRow {
   releaseDate: string | null;
   note: string | null;
   hasCover: boolean;
+  coverCheckDays: number | null;
+  coverCheckedAt: string | null;
   updatedAt: Date;
 }
 
@@ -40,8 +42,11 @@ export interface SeriesFacts {
   licensed: boolean | null;
 }
 
-export type SeriesReleaseInsert = Pick<NewSeriesRelease, 'seriesId' | 'volume' | 'releaseDate' | 'note' | 'cover' | 'createdBy'>;
-export type SeriesReleasePatch = Partial<Pick<NewSeriesRelease, 'volume' | 'releaseDate' | 'note' | 'cover' | 'status'>>;
+export type SeriesReleaseInsert = Pick<NewSeriesRelease, 'seriesId' | 'volume' | 'releaseDate' | 'note' | 'cover' | 'createdBy'> &
+  Partial<Pick<NewSeriesRelease, 'coverCheckDays' | 'coverCheckedAt'>>;
+export type SeriesReleasePatch = Partial<
+  Pick<NewSeriesRelease, 'volume' | 'releaseDate' | 'note' | 'cover' | 'status' | 'coverCheckDays' | 'coverCheckedAt'>
+>;
 export type SeriesReleaseTrackingPatch = Partial<Pick<SeriesReleaseTrackingRow, 'finished' | 'checkedAt' | 'storeUrl'>>;
 
 export interface TrackedSeriesRow {
@@ -117,6 +122,8 @@ export class SeriesReleaseRepository {
         releaseDate: seriesReleases.releaseDate,
         note: seriesReleases.note,
         hasCover: sql<boolean>`${seriesReleases.cover} is not null`,
+        coverCheckDays: seriesReleases.coverCheckDays,
+        coverCheckedAt: seriesReleases.coverCheckedAt,
         updatedAt: seriesReleases.updatedAt,
       })
       .from(seriesReleases)
@@ -231,6 +238,16 @@ export class SeriesReleaseRepository {
       .select()
       .from(seriesReleases)
       .where(and(eq(seriesReleases.seriesId, seriesId), eq(seriesReleases.id, id)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /** The series' upcoming volume with exactly this label, if any. */
+  async findOpenByVolume(seriesId: number, volume: string): Promise<SeriesReleaseRow | null> {
+    const [row] = await this.db
+      .select()
+      .from(seriesReleases)
+      .where(and(eq(seriesReleases.seriesId, seriesId), eq(seriesReleases.status, 'upcoming'), eq(seriesReleases.volume, volume)))
       .limit(1);
     return row ?? null;
   }

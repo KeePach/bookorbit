@@ -20,6 +20,8 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
     releaseDate: '2026-12-19',
     note: null,
     cover: null,
+    coverCheckDays: null,
+    coverCheckedAt: null,
     status: 'upcoming',
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -174,6 +176,22 @@ describe('SeriesUpcomingSection', () => {
     )
 
     expect(wrapper.text()).toContain('No more volumes are expected')
+  })
+
+  it("restarts a volume's cover reminder from its dialog, and marks it when due", async () => {
+    const due = release({ coverCheckDays: 7, coverCheckedAt: '2020-01-01' })
+    const wrapper = await mountSection(response({ releases: [due] }))
+    expect(wrapper.get('[data-testid="series-release-cover-check"]').text()).toContain('Look for a cover')
+
+    await wrapper.get('button[aria-label="Edit Vol. 6"]').trigger('click')
+    await flushPromises()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="cover-checked"]')!.click()
+    await flushPromises()
+
+    expect(apiMock).toHaveBeenCalledWith(
+      '/api/v1/series/3/releases/1',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ coverCheckedToday: true }) }),
+    )
   })
 
   it('marks the series as checked today', async () => {

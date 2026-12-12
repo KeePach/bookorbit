@@ -125,6 +125,44 @@ describe('Fork: upcoming volume statuses (e2e)', () => {
   );
 
   it(
+    'renames a volume over a dateless leftover, and keeps a cover reminder per volume',
+    async () => {
+      const coversId = await addSeries('Covers');
+      await call('PATCH', `/series/${coversId}/release-tracking`, { tracking: true });
+      const [leftover] = await ctx.db.insert(schema.seriesReleases).values({ seriesId: coversId, volume: 'Vol. 8', releaseDate: null }).returning();
+      const created = await call('POST', `/series/${coversId}/releases`, { volume: 'Vol 8', releaseDate: '2027-02-01', coverCheckDays: 14 });
+      expect(created.statusCode).toBe(201);
+      const volume = created.json() as { id: number; coverCheckDays: number; coverCheckedAt: string };
+      expect(volume.coverCheckDays).toBe(14);
+      expect(volume.coverCheckedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+      const renamed = await call('PATCH', `/series/${coversId}/releases/${volume.id}`, {
+        volume: 'Vol. 8',
+        releaseDate: '2027-02-01',
+        coverCheckDays: 14,
+      });
+      expect(renamed.statusCode).toBe(200);
+      const rows = await ctx.db.select().from(schema.seriesReleases).where(eq(schema.seriesReleases.id, leftover.id));
+      expect(rows).toEqual([]);
+
+      const other = await call('POST', `/series/${coversId}/releases`, { volume: 'Vol. 9', releaseDate: '2027-05-01' });
+      const clash = await call('PATCH', `/series/${coversId}/releases/${(other.json() as { id: number }).id}`, { volume: 'Vol. 8' });
+      expect(clash.statusCode).toBe(409);
+      expect(clash.json()).toMatchObject({ message: 'Vol. 8 is already an upcoming volume of this series' });
+
+      await ctx.db.update(schema.seriesReleases).set({ coverCheckedAt: '2026-01-01' }).where(eq(schema.seriesReleases.id, volume.id));
+      const checked = await call('PATCH', `/series/${coversId}/releases/${volume.id}`, { coverCheckedToday: true });
+      expect(checked.statusCode).toBe(200);
+      expect((checked.json() as { coverCheckedAt: string }).coverCheckedAt).not.toBe('2026-01-01');
+      expect((await call('PATCH', `/series/${coversId}/releases/${volume.id}`, { coverCheckDays: 0 })).statusCode).toBe(400);
+
+      const { entry } = await overviewEntry(coversId);
+      expect(entry?.releases.find((release) => release.id === volume.id)).toMatchObject({ coverCheckDays: 14 });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'keeps the check interval setting, refuses one out of range, and reminds only started series',
     async () => {
       const saved = await call('PATCH', '/series-releases/licensing', { checkEveryDays: 10 });

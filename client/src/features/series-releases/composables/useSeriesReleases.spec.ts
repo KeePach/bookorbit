@@ -20,6 +20,8 @@ function release(overrides: Partial<SeriesRelease> = {}): SeriesRelease {
     releaseDate: '2026-12-19',
     note: null,
     cover: null,
+    coverCheckDays: null,
+    coverCheckedAt: null,
     status: 'upcoming',
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',

@@ -119,3 +119,35 @@ export function isCheckDue(
 export function trackedKind(series: SeriesStatusInput, now: Date = new Date(), everyDays: number = CHECK_EVERY_DAYS): TrackedReleaseKind {
   return seriesStatus(series, now, everyDays).kind
 }
+
+/** What a volume needs for its cover reminder. */
+export interface CoverCheckInput {
+  hasCover: boolean
+  coverCheckDays?: number | null
+  coverCheckedAt?: string | null
+}
+
+/**
+ * Whole days until a volume's "look for a cover" reminder is due (zero or less once due), counted
+ * from the day it last started over. Null when the volume has a cover or no reminder was set. Not
+ * a status: it never changes the series' status or colors.
+ */
+export function coverCheckInDays(input: CoverCheckInput, now: Date = new Date()): number | null {
+  if (input.hasCover || !input.coverCheckDays) return null
+  const since = daysUntil(input.coverCheckedAt ?? null, now)
+  return since === null ? 0 : input.coverCheckDays + since
+}
+
+export function isCoverCheckDue(input: CoverCheckInput, now: Date = new Date()): boolean {
+  const days = coverCheckInDays(input, now)
+  return days !== null && days <= 0
+}
+
+/** The cover reminder input of a volume in the overview, where a cover shows as its version. */
+export function overviewCoverCheck(release: {
+  coverVersion?: number | null
+  coverCheckDays?: number | null
+  coverCheckedAt?: string | null
+}): CoverCheckInput {
+  return { hasCover: release.coverVersion != null, coverCheckDays: release.coverCheckDays, coverCheckedAt: release.coverCheckedAt }
+}

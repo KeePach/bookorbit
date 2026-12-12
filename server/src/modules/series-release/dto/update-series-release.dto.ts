@@ -1,7 +1,8 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import {
+  SERIES_RELEASE_COVER_CHECK_DAYS_MAX,
   SERIES_RELEASE_COVER_MAX_LENGTH,
   SERIES_RELEASE_NOTE_MAX_LENGTH,
   SERIES_RELEASE_STATUSES,
@@ -39,4 +40,16 @@ export class UpdateSeriesReleaseDto implements SeriesReleaseUpdate {
   @IsOptional()
   @IsIn(SERIES_RELEASE_STATUSES)
   status?: SeriesReleaseStatus;
+
+  /** Null turns the cover reminder off. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(SERIES_RELEASE_COVER_CHECK_DAYS_MAX)
+  coverCheckDays?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  coverCheckedToday?: boolean;
 }

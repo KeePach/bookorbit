@@ -102,13 +102,52 @@ describe('tabs, chips and narrowing', () => {
   })
 
   it('counts the status chips over the Upcoming tab only', () => {
-    expect(countByFilter(ITEMS)).toEqual({ all: 4, out: 1, soon: 1, scheduled: 1, check: 1 })
+    expect(countByFilter(ITEMS)).toEqual({ all: 4, out: 1, soon: 1, scheduled: 1, check: 1, cover: 0 })
   })
 
   it('narrows by library and by series or volume name', () => {
     expect(narrowItems(ITEMS, { q: '', libraryId: 2 }).map((item) => item.seriesId)).toEqual([5])
     expect(narrowItems(ITEMS, { q: 'omnibus 2', libraryId: null }).map((item) => item.seriesId)).toEqual([2])
     expect(narrowItems(ITEMS, { q: 'ARIA', libraryId: null }).map((item) => item.seriesId)).toEqual([4])
+  })
+})
+
+describe('cover checks', () => {
+  it('lists the volumes due for a cover check, without touching the status', () => {
+    const covered = {
+      id: 31,
+      volume: 'Vol. 3',
+      releaseDate: '2027-01-12',
+      note: null,
+      coverVersion: 5,
+      coverCheckDays: 7,
+      coverCheckedAt: '2026-01-01',
+    }
+    const due = {
+      id: 32,
+      volume: 'Vol. 4',
+      releaseDate: '2027-02-12',
+      note: null,
+      coverVersion: null,
+      coverCheckDays: 7,
+      coverCheckedAt: '2026-12-05',
+    }
+    const waiting = {
+      id: 33,
+      volume: 'Vol. 5',
+      releaseDate: '2027-03-12',
+      note: null,
+      coverVersion: null,
+      coverCheckDays: 30,
+      coverCheckedAt: '2026-12-05',
+    }
+    const none = { id: 34, volume: 'Vol. 6', releaseDate: '2027-04-12', note: null, coverVersion: null, coverCheckDays: null, coverCheckedAt: null }
+    const [card] = buildUpcomingItems([series({ seriesId: 30, name: 'Covers', releases: [covered, due, waiting, none] })], NOW)
+
+    expect(card.coverChecks).toEqual([32])
+    expect(card.kind).toBe('scheduled')
+    expect(countByFilter([card])).toMatchObject({ cover: 1, scheduled: 1 })
+    expect(countByFilter(ITEMS).cover).toBe(0)
   })
 })
 

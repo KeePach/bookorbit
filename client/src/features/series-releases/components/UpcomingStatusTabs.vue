@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ImageOff } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '@/i18n/formatters'
 import { segmentItem, segmentTrack } from '@/components/browse-header/browse-header'
@@ -30,10 +31,12 @@ const tabs = computed(() =>
       { value: 'soon', kind: 'soon' },
       { value: 'scheduled', kind: 'scheduled' },
       { value: 'check', kind: 'check' },
+      { value: 'cover', kind: null },
     ] as const satisfies readonly { value: UpcomingFilter; kind: TrackedReleaseKind | null }[]
   ).map((tab) => ({
     value: tab.value,
     dot: tab.kind ? dotStyle(looks.value[tab.kind]) : null,
+    icon: tab.value === 'cover',
     label: t(`seriesReleases.upcoming.filters.${tab.value}`),
     count: props.counts[tab.value],
   })),
@@ -51,6 +54,7 @@ const tabs = computed(() =>
       :aria-selected="props.filter === tab.value"
       @click="emit('select', tab.value)"
     >
+      <ImageOff v-if="tab.icon" :size="12" class="shrink-0" aria-hidden="true" />
       <span v-if="tab.dot" class="size-2 shrink-0 rounded-full" :style="tab.dot" aria-hidden="true" />
       {{ tab.label }}
       <span class="text-[11.5px] tabular-nums" :class="props.filter === tab.value ? 'text-primary' : 'text-muted-foreground'">{{

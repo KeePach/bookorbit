@@ -10,6 +10,8 @@ export const SERIES_RELEASE_COVER_MAX_LENGTH = 450_000;
 /** Upcoming volumes one series can hold at a time. */
 export const SERIES_RELEASE_MAX_OPEN_PER_SERIES = 20;
 export const SERIES_RELEASE_IMPORT_MAX_ENTRIES = 2000;
+/** The longest a volume's "look for a cover" reminder can wait, in days. */
+export const SERIES_RELEASE_COVER_CHECK_DAYS_MAX = 365;
 /** Days a series stays "Up to date" after a Got it or Checked today before a check is due again. */
 export const SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT = 30;
 export const SERIES_RELEASE_CHECK_EVERY_DAYS_MIN = 1;
@@ -29,6 +31,13 @@ export interface SeriesRelease {
   note: string | null;
   /** An `https` link or an inline `data:image` picture. */
   cover: string | null;
+  /**
+   * While the volume has no cover: look for one every this many days, as the user set it for this
+   * volume. Null means no reminder. Not a status: it never changes the series' status or colors.
+   */
+  coverCheckDays: number | null;
+  /** The day the cover reminder last started over (set, changed, or "Checked, no cover yet"), `YYYY-MM-DD`. */
+  coverCheckedAt: string | null;
   status: SeriesReleaseStatus;
   createdAt: string;
   updatedAt: string;
@@ -67,9 +76,15 @@ export interface SeriesReleaseInput {
   releaseDate?: string | null;
   note?: string | null;
   cover?: string | null;
+  /** Days between cover reminders for this volume; null for none. A new or changed value starts the wait over today. */
+  coverCheckDays?: number | null;
 }
 
-export type SeriesReleaseUpdate = Partial<SeriesReleaseInput> & { status?: SeriesReleaseStatus };
+export type SeriesReleaseUpdate = Partial<SeriesReleaseInput> & {
+  status?: SeriesReleaseStatus;
+  /** "Checked, no cover yet": the cover reminder starts over today with the same number of days. */
+  coverCheckedToday?: boolean;
+};
 
 /** Collecting a volume closes it and counts as a check. No next volume is opened: volumes need a date. */
 export interface SeriesReleaseCollectResult {
@@ -89,6 +104,9 @@ export interface SeriesReleaseTrackingUpdate {
 
 /** One upcoming volume in the overview. Covers stay out so the whole answer loads in one small request. */
 export interface SeriesReleaseOverviewRelease extends Pick<SeriesRelease, "id" | "volume" | "releaseDate" | "note"> {
+  /** See `SeriesRelease.coverCheckDays`. */
+  coverCheckDays?: number | null;
+  coverCheckedAt?: string | null;
   /**
    * Set when the volume has its own cover, served at `/api/v1/series-releases/{id}/cover`;
    * the number changes whenever the entry does, so it doubles as the cache-buster.
