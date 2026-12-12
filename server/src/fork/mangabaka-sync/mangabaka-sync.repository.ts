@@ -118,6 +118,33 @@ export class MangabakaSyncRepository implements OnModuleInit {
     return rows.map((row) => row.seriesId);
   }
 
+  /**
+   * The series a book is listed in first (its own order of series), when the book is in one of
+   * the given libraries (null: every library). Null when it isn't, or is in no series.
+   */
+  async firstSeriesOfBook(bookId: number, libraryIds: number[] | null): Promise<{ seriesId: number; seriesName: string } | null> {
+    if (libraryIds !== null && libraryIds.length === 0) return null;
+    const [row] = await this.db
+      .select({ seriesId: bookSeriesMemberships.seriesId, seriesName: bookSeries.name })
+      .from(bookSeriesMemberships)
+      .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
+      .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
+      .where(and(eq(bookSeriesMemberships.bookId, bookId), libraryIds === null ? undefined : inArray(books.libraryId, libraryIds)))
+      .orderBy(asc(bookSeriesMemberships.displayOrder), asc(bookSeriesMemberships.seriesId))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async bookVisible(bookId: number, libraryIds: number[] | null): Promise<boolean> {
+    if (libraryIds !== null && libraryIds.length === 0) return false;
+    const [row] = await this.db
+      .select({ id: books.id })
+      .from(books)
+      .where(and(eq(books.id, bookId), libraryIds === null ? undefined : inArray(books.libraryId, libraryIds)))
+      .limit(1);
+    return Boolean(row);
+  }
+
   async seriesExists(seriesId: number): Promise<boolean> {
     const [row] = await this.db.select({ id: bookSeries.id }).from(bookSeries).where(eq(bookSeries.id, seriesId)).limit(1);
     return Boolean(row);

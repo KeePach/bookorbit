@@ -11,5 +11,8 @@ import { MangabakaSyncService } from './mangabaka-sync.service';
   imports: [AchievementModule],
   controllers: [MangabakaSyncController],
   providers: [MangabakaSyncRepository, MangabakaSyncClientService, MangabakaSyncService],
+  // The KOReader device's routes (MangabakaSyncKoreaderController) live in ForkModule, which provides
+  // the KOReader guard.
+  exports: [MangabakaSyncService],
 })
 export class MangabakaSyncModule {}

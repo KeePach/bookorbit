@@ -24,6 +24,8 @@ function makeRepo(rows: MangabakaSeriesBookRow[]) {
     licensingMangabakaId: vi.fn().mockResolvedValue(null),
     userTimeZone: vi.fn().mockResolvedValue('America/Mexico_City'),
     listActiveUserIds: vi.fn().mockResolvedValue([1]),
+    firstSeriesOfBook: vi.fn().mockResolvedValue({ seriesId: 7, seriesName: 'Series' }),
+    bookVisible: vi.fn().mockResolvedValue(true),
   };
 }
 
@@ -177,5 +179,44 @@ describe('MangabakaSyncService', () => {
       'Completed, chapter 20, volume 3, finished 2026-03-09',
     );
     expect(describeBody({ progress_chapter: 10.5 })).toBe('chapter 10.5');
+  });
+  describe("a KOReader device's book", () => {
+    it('answers with the series the book is in first and its sync', async () => {
+      const { service, repo, scope } = build([read(1, '10v1')]);
+      scope.visibleIdsOrAllForUserId.mockResolvedValue([3]);
+      const status = await service.bookSeriesStatus(1, 55);
+      expect(repo.firstSeriesOfBook).toHaveBeenCalledWith(55, [3]);
+      expect(status).toMatchObject({ seriesId: 7, seriesName: 'Series', configured: true, enabled: true, selected: true, mangabakaId: '10' });
+    });
+
+    it('says so when the book is in no series, and refuses a book the user cannot see', async () => {
+      const { service, repo } = build([]);
+      repo.firstSeriesOfBook.mockResolvedValue(null);
+      await expect(service.bookSeriesStatus(1, 55)).resolves.toMatchObject({ seriesId: null, seriesName: null, configured: true, selected: false });
+      repo.bookVisible.mockResolvedValue(false);
+      await expect(service.bookSeriesStatus(1, 55)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("switches the book's series on (synced at once) and off", async () => {
+      const { service, repo, client } = build([read(1, '10v1')]);
+      repo.findSelected.mockResolvedValue(null);
+      const on = await service.setBookSeriesSelected(1, 55, true);
+      expect(repo.select).toHaveBeenCalledWith(1, 7);
+      expect(client.createEntry).toHaveBeenCalled();
+      expect(on).toMatchObject({ seriesId: 7, seriesName: 'Series' });
+      await service.setBookSeriesSelected(1, 55, false);
+      expect(repo.unselect).toHaveBeenCalledWith(1, 7);
+    });
+
+    it('syncs now only a picked series, and never a book in no series', async () => {
+      const { service, repo } = build([read(1, '10v1')]);
+      repo.findSelected.mockResolvedValueOnce(null);
+      await expect(service.syncBookSeriesNow(1, 55)).rejects.toMatchObject({ status: 404 });
+      repo.firstSeriesOfBook.mockResolvedValue(null);
+      await expect(service.setBookSeriesSelected(1, 55, true)).rejects.toMatchObject({
+        response: expect.objectContaining({ errorCode: 'MANGABAKA_BOOK_NOT_IN_SERIES' }),
+      });
+      expect(repo.select).not.toHaveBeenCalled();
+    });
   });
 });

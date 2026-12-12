@@ -222,3 +222,12 @@ export interface MangabakaSyncSeriesStatus {
   mangabakaId: string | null;
   last: MangabakaSyncResult | null;
 }
+
+/**
+ * A book's series as a KOReader device sees it (OrbitShelf): the series the book is in first, and its
+ * MangaBaka sync. `seriesId` null: the book is in no series (the rest is then empty).
+ */
+export interface MangabakaSyncDeviceStatus extends MangabakaSyncSeriesStatus {
+  seriesId: number | null;
+  seriesName: string | null;
+}

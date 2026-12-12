@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDes
 
 import type {
   MangabakaLibraryState,
+  MangabakaSyncDeviceStatus,
   MangabakaSyncResult,
   MangabakaSyncSeriesStatus,
   MangabakaSyncSettings,
@@ -160,6 +161,50 @@ export class MangabakaSyncService implements OnModuleInit, OnModuleDestroy {
     }
     await this.syncSeries(userId, seriesId);
     return this.seriesStatus(userId, seriesId);
+  }
+
+  // ── a book's series, for a KOReader device (OrbitShelf) ──────────────────────────────────
+
+  /** The series a device's book belongs to, with its sync; 404 when the user can't see the book. */
+  async bookSeriesStatus(userId: number, bookId: number): Promise<MangabakaSyncDeviceStatus> {
+    const series = await this.seriesOfBook(userId, bookId);
+    if (!series) {
+      const settings = await this.repo.findSettings(userId);
+      return {
+        seriesId: null,
+        seriesName: null,
+        configured: settings !== null,
+        enabled: settings?.enabled ?? false,
+        selected: false,
+        mangabakaId: null,
+        last: null,
+      };
+    }
+    return { ...series, ...(await this.seriesStatus(userId, series.seriesId)) };
+  }
+
+  async setBookSeriesSelected(userId: number, bookId: number, selected: boolean): Promise<MangabakaSyncDeviceStatus> {
+    const series = await this.requireSeriesOfBook(userId, bookId);
+    return { ...series, ...(await this.setSelected(userId, series.seriesId, selected)) };
+  }
+
+  async syncBookSeriesNow(userId: number, bookId: number): Promise<MangabakaSyncDeviceStatus> {
+    const series = await this.requireSeriesOfBook(userId, bookId);
+    return { ...series, ...(await this.syncNow(userId, series.seriesId)) };
+  }
+
+  private async seriesOfBook(userId: number, bookId: number): Promise<{ seriesId: number; seriesName: string } | null> {
+    const libraryIds = await this.libraryScope.visibleIdsOrAllForUserId(userId);
+    const series = await this.repo.firstSeriesOfBook(bookId, libraryIds);
+    if (series) return series;
+    if (!(await this.repo.bookVisible(bookId, libraryIds))) throw new NotFoundException('Book not found');
+    return null;
+  }
+
+  private async requireSeriesOfBook(userId: number, bookId: number): Promise<{ seriesId: number; seriesName: string }> {
+    const series = await this.seriesOfBook(userId, bookId);
+    if (!series) throw new NotFoundException({ errorCode: 'MANGABAKA_BOOK_NOT_IN_SERIES', message: 'This book is not in a series.' });
+    return series;
   }
 
   /** Syncs every selected series of the user in the background. */

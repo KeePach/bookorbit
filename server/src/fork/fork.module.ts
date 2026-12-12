@@ -17,6 +17,7 @@ import { FileUpdatesService } from './file-updates/file-updates.service';
 import { forkSchemaProvider } from './fork-schema';
 import { KccKoreaderController } from './kcc/kcc-koreader.controller';
 import { KccModule } from './kcc/kcc.module';
+import { MangabakaSyncKoreaderController } from './mangabaka-sync/mangabaka-sync-koreader.controller';
 import { MangabakaSyncModule } from './mangabaka-sync/mangabaka-sync.module';
 import { KoreaderForkController } from './koreader-fork.controller';
 
@@ -36,7 +37,7 @@ import { KoreaderForkController } from './koreader-fork.controller';
     CalibreColumnsModule,
     SeriesReleaseModule,
   ],
-  controllers: [KoreaderForkController, KccKoreaderController],
+  controllers: [KoreaderForkController, KccKoreaderController, MangabakaSyncKoreaderController],
   providers: [
     forkSchemaProvider,
     KoreaderAuthFailureLimiter,
