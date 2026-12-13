@@ -132,6 +132,7 @@ export class SeriesLicenseService {
       await this.licenseRepo.upsertMatches(matches, startedAt, (saved) => {
         if (this.running) this.running.checked = saved;
       });
+      const untracked = await this.autoUntrack();
       const tracked = await this.autoTrack();
       const licensed = matches.filter((match) => match.licensed).length;
       await this.licenseRepo.saveRunResult({
@@ -141,7 +142,7 @@ export class SeriesLicenseService {
         lastRunError: null,
       });
       this.logger.log(
-        `[${event}] [end] lines=${matcher.linesSeen} series=${matches.length} licensed=${licensed} autoTracked=${tracked} - licensing check finished`,
+        `[${event}] [end] lines=${matcher.linesSeen} series=${matches.length} licensed=${licensed} autoTracked=${tracked} autoUntracked=${untracked} - licensing check finished`,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -150,6 +151,16 @@ export class SeriesLicenseService {
         .catch(() => undefined);
       this.logger.error(`[${event}] [fail] error="${message}" - licensing check failed`);
     }
+  }
+
+  /**
+   * A series a check started tracking, that MangaBaka (or the override) no longer calls licensed and
+   * that nobody worked on, stops being tracked. Tracking started by hand, or touched in any way, stays.
+   */
+  private async autoUntrack(): Promise<number> {
+    const candidates = await this.licenseRepo.listAutoUntrackCandidates();
+    await this.licenseRepo.autoUntrack(candidates.map((candidate) => candidate.seriesId));
+    return candidates.length;
   }
 
   /** Turns tracking on once per licensed series; a later manual untrack is respected. */
@@ -161,7 +172,7 @@ export class SeriesLicenseService {
     for (const { seriesId } of candidates) {
       const existing = await this.releaseRepo.findTracking(seriesId);
       if (!existing) {
-        await this.releaseRepo.upsertTracking(seriesId, {});
+        await this.releaseRepo.upsertTracking(seriesId, { autoAdded: true });
         created++;
       }
       if (this.running) this.running.checked++;

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SeriesReleasesOverviewResponse, SeriesReleasesResponse } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
+import { SeriesLicenseRepository } from '../src/modules/series-release/series-license.repository';
 import { SeriesReleaseRepository } from '../src/modules/series-release/series-release.repository';
 import {
   authHeader,
@@ -173,6 +174,45 @@ describe('Fork: upcoming volume statuses (e2e)', () => {
 
       const { entry } = await overviewEntry(coversId);
       expect(entry?.releases.find((release) => release.id === volume.id)).toMatchObject({ coverCheckDays: 14 });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'stops tracking only the untouched series a licensing check had tracked once they are no longer licensed',
+    async () => {
+      const licenses = ctx.app.get(SeriesLicenseRepository);
+      const autoAt = new Date('2026-11-28T12:00:00Z');
+      async function series(
+        name: string,
+        tracking: Partial<typeof schema.seriesReleaseTracking.$inferInsert>,
+        license: Partial<typeof schema.seriesLicenses.$inferInsert>,
+      ) {
+        const id = await addSeries(name);
+        await ctx.db.insert(schema.seriesReleaseTracking).values({ seriesId: id, autoAdded: true, ...tracking });
+        await ctx.db.insert(schema.seriesLicenses).values({ seriesId: id, licensed: false, autoTrackedAt: autoAt, ...license });
+        return id;
+      }
+      const untouched = await series('Unlicensed now', {}, {});
+      const byHand = await series('Tracked by hand', { autoAdded: false }, {});
+      const checked = await series('Checked once', { checkedAt: '2026-12-01' }, {});
+      const linked = await series('Has a store link', { storeUrl: 'https://store.example/x' }, {});
+      const stillLicensed = await series('Still licensed', {}, { licensed: true });
+      const forced = await series('Override always', {}, { override: 'always' });
+      const refused = await series('Override never', {}, { licensed: true, override: 'never' });
+      const withVolume = await series('Had a volume', {}, {});
+      await ctx.db.insert(schema.seriesReleases).values({ seriesId: withVolume, volume: 'Vol. 1', releaseDate: '2026-01-01', status: 'collected' });
+
+      const ids = (await licenses.listAutoUntrackCandidates()).map((row) => row.seriesId);
+      expect(ids).toEqual(expect.arrayContaining([untouched, refused]));
+      for (const kept of [byHand, checked, linked, stillLicensed, forced, withVolume]) expect(ids).not.toContain(kept);
+
+      await licenses.autoUntrack([untouched, refused]);
+      const left = await ctx.db.select({ id: schema.seriesReleaseTracking.seriesId }).from(schema.seriesReleaseTracking);
+      expect(left.map((row) => row.id)).not.toContain(untouched);
+      expect(left.map((row) => row.id)).toContain(byHand);
+      const [license] = await ctx.db.select().from(schema.seriesLicenses).where(eq(schema.seriesLicenses.seriesId, untouched));
+      expect(license.autoTrackedAt).toBeNull();
     },
     TIMEOUT_MS,
   );

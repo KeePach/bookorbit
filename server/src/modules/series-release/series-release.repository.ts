@@ -47,7 +47,7 @@ export type SeriesReleaseInsert = Pick<NewSeriesRelease, 'seriesId' | 'volume' |
 export type SeriesReleasePatch = Partial<
   Pick<NewSeriesRelease, 'volume' | 'releaseDate' | 'note' | 'cover' | 'status' | 'coverCheckDays' | 'coverCheckedAt'>
 >;
-export type SeriesReleaseTrackingPatch = Partial<Pick<SeriesReleaseTrackingRow, 'finished' | 'checkedAt' | 'storeUrl'>>;
+export type SeriesReleaseTrackingPatch = Partial<Pick<SeriesReleaseTrackingRow, 'finished' | 'checkedAt' | 'storeUrl' | 'autoAdded'>>;
 
 export interface TrackedSeriesRow {
   seriesId: number;

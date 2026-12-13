@@ -13,6 +13,8 @@ import {
   books,
   seriesLicenses,
   seriesLicenseSettings,
+  seriesReleases,
+  seriesReleaseTracking,
   type SeriesLicenseRow,
   type SeriesLicenseSettingsRow,
 } from '../../db/schema';
@@ -169,6 +171,45 @@ export class SeriesLicenseRepository {
           or(eq(seriesLicenses.override, 'always'), and(eq(seriesLicenses.licensed, true), sql`${seriesLicenses.override} is distinct from 'never'`)),
         ),
       );
+  }
+
+  /**
+   * Series a licensing check started tracking that are no longer licensed (MangaBaka's verdict, or
+   * the override) and that nobody has worked on: no volume ever added, never marked checked, no
+   * store link, not marked finished.
+   */
+  listAutoUntrackCandidates(): Promise<{ seriesId: number }[]> {
+    return this.db
+      .select({ seriesId: seriesReleaseTracking.seriesId })
+      .from(seriesReleaseTracking)
+      .innerJoin(seriesLicenses, eq(seriesLicenses.seriesId, seriesReleaseTracking.seriesId))
+      .where(
+        and(
+          eq(seriesReleaseTracking.autoAdded, true),
+          eq(seriesReleaseTracking.finished, false),
+          isNull(seriesReleaseTracking.checkedAt),
+          isNull(seriesReleaseTracking.storeUrl),
+          sql`not exists (select 1 from ${seriesReleases} where ${seriesReleases.seriesId} = ${seriesReleaseTracking.seriesId})`,
+          or(
+            eq(seriesLicenses.override, 'never'),
+            and(eq(seriesLicenses.licensed, false), sql`${seriesLicenses.override} is distinct from 'always'`),
+          ),
+        ),
+      );
+  }
+
+  /**
+   * Stops tracking those series. Their auto-track mark is cleared too, so a later check that finds
+   * them licensed again tracks them again (unlike a Stop tracking by hand, which is respected).
+   */
+  async autoUntrack(seriesIds: number[]): Promise<void> {
+    if (seriesIds.length === 0) return;
+    await this.db.transaction(async (tx) => {
+      await tx
+        .delete(seriesReleaseTracking)
+        .where(and(inArray(seriesReleaseTracking.seriesId, seriesIds), eq(seriesReleaseTracking.autoAdded, true)));
+      await tx.update(seriesLicenses).set({ autoTrackedAt: null }).where(inArray(seriesLicenses.seriesId, seriesIds));
+    });
   }
 
   async markAutoTracked(seriesIds: number[], at: Date): Promise<void> {

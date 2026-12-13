@@ -39,6 +39,8 @@ function makeService() {
       return [{ seriesId: 1 }, { seriesId: 2 }];
     }),
     markAutoTracked: vi.fn(async () => snapshot()),
+    listAutoUntrackCandidates: vi.fn().mockResolvedValue([{ seriesId: 9 }]),
+    autoUntrack: vi.fn().mockResolvedValue(undefined),
     saveRunResult: vi.fn().mockResolvedValue(undefined),
   };
   const releaseRepo = { findTracking: vi.fn().mockResolvedValue(null), upsertTracking: vi.fn().mockResolvedValue({}) };
@@ -71,6 +73,17 @@ describe('SeriesLicenseService progress', () => {
     expect(seen.at(-1)).toMatchObject({ phase: 'track', checked: 2, checkTotal: 2 });
     expect(licenseRepo.saveRunResult).toHaveBeenCalledWith(expect.objectContaining({ lastRunSeries: 2, lastRunLicensed: 2, lastRunError: null }));
     expect((await service.overview()).status).toMatchObject({ running: false, progress: null });
+  });
+
+  it('stops tracking the untouched series it had tracked that are no longer licensed, and marks the ones it starts', async () => {
+    const { service, licenseRepo } = makeService();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new TextEncoder().encode(LIST))));
+
+    await runToEnd(service, licenseRepo);
+
+    expect(licenseRepo.autoUntrack).toHaveBeenCalledWith([9]);
+    const releaseRepo = (service as unknown as { releaseRepo: { upsertTracking: ReturnType<typeof vi.fn> } }).releaseRepo;
+    expect(releaseRepo.upsertTracking).toHaveBeenCalledWith(1, { autoAdded: true });
   });
 
   it('leaves the size unknown when MangaBaka does not say it', async () => {

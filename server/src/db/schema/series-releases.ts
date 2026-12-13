@@ -17,6 +17,8 @@ export const seriesReleaseTracking = pgTable('series_release_tracking', {
   checkNotifiedAt: date('check_notified_at', { mode: 'string' }),
   // The series' store page, the only store link: it is there even while no volume is listed.
   storeUrl: varchar('store_url', { length: 2000 }),
+  // Tracking was started by a licensing check, not by hand; such a series nobody worked on stops being tracked when it is no longer licensed.
+  autoAdded: boolean('auto_added').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()

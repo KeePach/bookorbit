@@ -78,6 +78,18 @@ export const FORK_SCHEMA_DDL: readonly string[] = [
   `ALTER TABLE "series_releases" ADD COLUMN IF NOT EXISTS "cover_check_days" integer`,
   `ALTER TABLE "series_releases" ADD COLUMN IF NOT EXISTS "cover_checked_at" date`,
   `ALTER TABLE "series_releases" ADD COLUMN IF NOT EXISTS "cover_notified_at" date`,
+  // Added once: the column, and for tracking a licensing check started before it existed, the flag.
+  // A check created the tracking row within the same run that stamped auto_tracked_at; a row made by
+  // hand earlier is older than that run and stays unflagged.
+  `DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'series_release_tracking' AND column_name = 'auto_added') THEN
+      ALTER TABLE "series_release_tracking" ADD COLUMN "auto_added" boolean DEFAULT false NOT NULL;
+      UPDATE "series_release_tracking" t SET "auto_added" = true
+        FROM "series_licenses" l
+        WHERE l."series_id" = t."series_id" AND l."auto_tracked_at" IS NOT NULL
+          AND t."created_at" <= l."auto_tracked_at" AND t."created_at" >= l."auto_tracked_at" - interval '30 minutes';
+    END IF;
+  END $$`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_custom_css" text DEFAULT '' NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_fullscreen_reading_fixes" boolean DEFAULT false NOT NULL`,
   `ALTER TABLE "kobo_sync_settings" ADD COLUMN IF NOT EXISTS "kepub_title_page" varchar(8) DEFAULT 'auto' NOT NULL`,
