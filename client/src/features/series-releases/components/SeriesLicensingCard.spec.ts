@@ -85,7 +85,27 @@ describe('SeriesLicensingCard', () => {
   it('starts a run and shows it working', async () => {
     const wrapper = await mountCard()
     apiMock.mockImplementation((input, init) =>
-      Promise.resolve(init?.method === 'POST' ? json({ started: true }) : json(overview({}, { running: true, progressLines: 50000 }))),
+      Promise.resolve(
+        init?.method === 'POST'
+          ? json({ started: true })
+          : json(
+              overview(
+                {},
+                {
+                  running: true,
+                  progressLines: 50000,
+                  progress: {
+                    phase: 'download',
+                    downloadedBytes: 10 * 1024 * 1024,
+                    totalBytes: 40 * 1024 * 1024,
+                    linesRead: 50000,
+                    checked: 0,
+                    checkTotal: null,
+                  },
+                },
+              ),
+            ),
+      ),
     )
 
     const run = wrapper.findAll('button').find((button) => button.text().includes('Check licensing now'))
@@ -94,6 +114,11 @@ describe('SeriesLicensingCard', () => {
 
     const post = apiMock.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(post?.[0]).toBe('/api/v1/series-releases/licensing/run')
-    expect(wrapper.text()).toContain('50000 read')
+    expect(wrapper.text()).toContain('Checking…')
+    const download = wrapper.get('[data-testid="licensing-progress-download"]')
+    expect(download.text()).toContain('25%')
+    expect(download.text()).toContain('50,000 entries read')
+    expect(download.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('25')
+    expect(wrapper.get('[data-testid="licensing-progress-check"]').text()).toContain('Starts once the list is in.')
   })
 })

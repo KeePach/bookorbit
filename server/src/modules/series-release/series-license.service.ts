@@ -5,6 +5,7 @@ import * as zlib from 'node:zlib';
 
 import {
   SERIES_RELEASE_CHECK_EVERY_DAYS_DEFAULT,
+  type SeriesLicensingProgress,
   type SeriesLicense,
   type SeriesLicenseOverride,
   type SeriesLicensingOverview,
@@ -44,7 +45,7 @@ export function toSeriesLicense(row: SeriesLicenseRow | null): SeriesLicense | n
 @Injectable()
 export class SeriesLicenseService {
   private readonly logger = new Logger(SeriesLicenseService.name);
-  private running: { startedAt: Date; lines: number } | null = null;
+  private running: ({ startedAt: Date } & SeriesLicensingProgress) | null = null;
 
   constructor(
     private readonly licenseRepo: SeriesLicenseRepository,
@@ -62,7 +63,17 @@ export class SeriesLicenseService {
       },
       status: {
         running: this.running !== null,
-        progressLines: this.running?.lines ?? null,
+        progressLines: this.running?.linesRead ?? null,
+        progress: this.running
+          ? {
+              phase: this.running.phase,
+              downloadedBytes: this.running.downloadedBytes,
+              totalBytes: this.running.totalBytes,
+              linesRead: this.running.linesRead,
+              checked: this.running.checked,
+              checkTotal: this.running.checkTotal,
+            }
+          : null,
         lastRunAt: settings?.lastRunAt ? settings.lastRunAt.toISOString() : null,
         lastRunSeries: settings?.lastRunSeries ?? null,
         lastRunLicensed: settings?.lastRunLicensed ?? null,
@@ -85,7 +96,7 @@ export class SeriesLicenseService {
     if (!settings || settings.libraryIds.length === 0) {
       throw new BadRequestException('Pick the libraries to check first');
     }
-    this.running = { startedAt: new Date(), lines: 0 };
+    this.running = { startedAt: new Date(), phase: 'download', downloadedBytes: 0, totalBytes: null, linesRead: 0, checked: 0, checkTotal: null };
     void this.execute(settings.libraryIds).finally(() => {
       this.running = null;
     });
@@ -114,10 +125,13 @@ export class SeriesLicenseService {
         } catch {
           // One broken line should not sink a million-line import.
         }
-        if (this.running) this.running.lines = matcher.linesSeen;
+        if (this.running) this.running.linesRead = matcher.linesSeen;
       });
       const matches = matcher.finish();
-      await this.licenseRepo.upsertMatches(matches, startedAt);
+      this.setPhase('save', matches.length);
+      await this.licenseRepo.upsertMatches(matches, startedAt, (saved) => {
+        if (this.running) this.running.checked = saved;
+      });
       const tracked = await this.autoTrack();
       const licensed = matches.filter((match) => match.licensed).length;
       await this.licenseRepo.saveRunResult({
@@ -141,6 +155,7 @@ export class SeriesLicenseService {
   /** Turns tracking on once per licensed series; a later manual untrack is respected. */
   private async autoTrack(): Promise<number> {
     const candidates = await this.licenseRepo.listAutoTrackCandidates();
+    this.setPhase('track', candidates.length);
     if (candidates.length === 0) return 0;
     let created = 0;
     for (const { seriesId } of candidates) {
@@ -149,6 +164,7 @@ export class SeriesLicenseService {
         await this.releaseRepo.upsertTracking(seriesId, {});
         created++;
       }
+      if (this.running) this.running.checked++;
     }
     await this.licenseRepo.markAutoTracked(
       candidates.map((candidate) => candidate.seriesId),
@@ -157,12 +173,26 @@ export class SeriesLicenseService {
     return created;
   }
 
+  private setPhase(phase: SeriesLicensingProgress['phase'], total: number): void {
+    if (!this.running) return;
+    this.running.phase = phase;
+    this.running.checked = 0;
+    this.running.checkTotal = total;
+  }
+
+  /** Reads the newest list as it downloads; the bytes that came in so far are counted for the card. */
   private async streamDump(onLine: (line: string) => void): Promise<void> {
     const createZstd = (zlib as { createZstdDecompress?: () => import('node:stream').Transform }).createZstdDecompress;
     if (!createZstd) throw new Error('This Node build cannot decompress zstd; Node 24 or newer is needed');
     const response = await fetch(DUMP_URL);
     if (!response.ok || !response.body) throw new Error(`MangaBaka download failed: HTTP ${response.status}`);
-    const input = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]).pipe(createZstd());
+    const size = Number(response.headers.get('content-length'));
+    if (this.running) this.running.totalBytes = Number.isFinite(size) && size > 0 ? size : null;
+    const download = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]);
+    download.on('data', (chunk: Buffer) => {
+      if (this.running) this.running.downloadedBytes += chunk.length;
+    });
+    const input = download.pipe(createZstd());
     const lines = createInterface({ input, crlfDelay: Infinity });
     for await (const line of lines) {
       if (line.trim()) onLine(line);

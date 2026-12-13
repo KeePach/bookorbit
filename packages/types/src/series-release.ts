@@ -200,10 +200,28 @@ export interface SeriesLicensingSettings {
 /** Change either setting; a field left out stays as it is. */
 export type SeriesLicensingSettingsUpdate = Partial<SeriesLicensingSettings>;
 
+/**
+ * Where a running licensing check is. `download`: MangaBaka's list is coming in and read as it
+ * arrives (`downloadedBytes` of `totalBytes`, null when MangaBaka does not say the size). `save`:
+ * the verdicts are being saved (`checked` of `checkTotal` series). `track`: licensed series not
+ * considered before are being tracked (`checked` of `checkTotal`).
+ */
+export interface SeriesLicensingProgress {
+  phase: "download" | "save" | "track";
+  downloadedBytes: number;
+  totalBytes: number | null;
+  /** List entries read so far. */
+  linesRead: number;
+  checked: number;
+  checkTotal: number | null;
+}
+
 export interface SeriesLicensingStatus {
   running: boolean;
   /** Dump lines read so far while a run is underway. */
   progressLines: number | null;
+  /** The running check's progress; null when none runs. */
+  progress?: SeriesLicensingProgress | null;
   lastRunAt: string | null;
   lastRunSeries: number | null;
   lastRunLicensed: number | null;

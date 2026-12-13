@@ -16729,9 +16729,19 @@
     },
     "licensing": {
       "title": "MangaBaka licensing",
-      "subtitle": "Checks which series in the picked libraries have an official English release, and starts tracking the licensed ones.",
+      "subtitle": "Downloads MangaBaka's newest list every time, checks which series in the picked libraries have an official English release, and starts tracking the licensed ones.",
       "run": "Check licensing now",
-      "running": "Checking… {lines} read",
+      "checking": "Checking…",
+      "progress": {
+        "download": "Download",
+        "check": "Check",
+        "ofSize": "{done} of {total}",
+        "read": "{count, plural, one {# entry read} other {{entries} entries read}}",
+        "downloaded": "Newest list downloaded",
+        "waiting": "Starts once the list is in.",
+        "saving": "Saving the verdicts: {done} of {total} series",
+        "tracking": "Tracking newly licensed series: {done} of {total}"
+      },
       "save": "Save libraries",
       "saved": "Libraries saved.",
       "started": "Licensing check started.",

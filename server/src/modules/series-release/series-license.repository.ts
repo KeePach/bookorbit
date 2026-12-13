@@ -114,7 +114,8 @@ export class SeriesLicenseRepository {
   }
 
   /** Writes a run's results, keeping each row's human override and auto-track memory. */
-  async upsertMatches(matches: LicenseMatch[], checkedAt: Date): Promise<void> {
+  /** Saves the verdicts 500 at a time; `onSaved` hears how many are in after each batch. */
+  async upsertMatches(matches: LicenseMatch[], checkedAt: Date, onSaved?: (saved: number) => void): Promise<void> {
     for (let start = 0; start < matches.length; start += 500) {
       const slice = matches.slice(start, start + 500);
       await this.db
@@ -139,6 +140,7 @@ export class SeriesLicenseRepository {
             checkedAt: sql`excluded.checked_at`,
           },
         });
+      onSaved?.(Math.min(start + 500, matches.length));
     }
   }
 

@@ -8,6 +8,7 @@ import { formatDate } from '@/i18n/formatters'
 import { errorMessage } from '@/lib/api-json'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useSeriesLicensing } from '../composables/useSeriesLicensing'
+import LicensingProgress from './LicensingProgress.vue'
 
 const { t } = useI18n()
 const { overview, saving, error, load, saveLibraries, startRun } = useSeriesLicensing()
@@ -87,11 +88,12 @@ onMounted(() => {
       <Button type="button" variant="outline" size="sm" :disabled="saving || status?.running || picked.size === 0" @click="run">
         <Loader2 v-if="status?.running" :size="14" class="animate-spin" aria-hidden="true" />
         <RefreshCw v-else :size="14" aria-hidden="true" />
-        {{ status?.running ? t('seriesReleases.licensing.running', { lines: status?.progressLines ?? 0 }) : t('seriesReleases.licensing.run') }}
+        {{ status?.running ? t('seriesReleases.licensing.checking') : t('seriesReleases.licensing.run') }}
       </Button>
     </div>
 
     <p v-if="error" role="alert" class="mt-2 text-xs text-destructive">{{ error }}</p>
+    <LicensingProgress v-else-if="status?.running && status.progress" :progress="status.progress" />
 
     <template v-else-if="overview">
       <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
